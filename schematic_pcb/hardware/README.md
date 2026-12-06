@@ -326,9 +326,16 @@ ghi đè file.
 
 | Mặt | Có gì |
 |---|---|
-| **Dưới (B.Cu): mặt đồng** | Toàn bộ đường mạch + mặt đồng GND. Linh kiện dán (U1, U2, J1, R, C, LED) hàn ở mặt này. |
-| **Trên** | Linh kiện cắm (header J3–J6, nút SW1–SW4), OLED, GY-906. Chân xuyên lỗ, hàn ở mặt dưới. Dây câu (jumper) đi ở mặt này. |
+| **Dưới (B.Cu): mặt đồng** | Toàn bộ đường mạch + mặt đồng GND. Chỉ 2 linh kiện dán hàn ở mặt này: module U1 và cổng J1. |
+| **Trên** | Mọi linh kiện cắm (R, C, LED, U2, nút, header), OLED, GY-906. Chân xuyên lỗ, hàn ở mặt dưới. Dây câu (jumper) đi ở mặt này. |
 | **F.Cu trong KiCad** | **Không ăn mòn.** Chỉ là bản đồ dây câu: mỗi đoạn track F.Cu là một sợi dây. |
+
+**Linh kiện cắm là "cầu" có sẵn:** thân điện trở, tụ, nút bấm nằm ở mặt trên. Vì vậy
+đường đồng ở mặt dưới chạy **lọt giữa 2 chân** của chúng được, không cần khuy:
+- Điện trở 10,16 mm: giữa 2 chân lọt được 5–6 đường.
+- Nút 6x6: lọt được 1 đường giữa 2 hàng chân.
+- Riêng nút 6x6 còn có 2 chân cùng tên (1-1, 2-2) được nối sẵn bên trong. Nên nối
+  **cả 2 chân cùng tên**, vì KiCad 9.0 không biết chúng đã thông nhau và sẽ báo thiếu kết nối.
 
 **"Khuy" (lỗ câu dây):**
 - Trong KiCad, khuy là **via 1,8 / 0,9 mm**: khoan bằng mũi 0,9 mm.
@@ -357,7 +364,9 @@ phim cảm quang khó đạt mức này, nên đã nới ra:
 > ⚠ 5 chân tín hiệu của J1 có khe giữa các pad chỉ khoảng 0,25 mm. Đây là chỗ khó
 > ăn mòn nhất: cần bản in sắc nét và soi kính lúp kiểm tra chạm chập sau khi ăn mòn.
 
-### Bố trí (nhìn từ mặt trên)
+### Bố trí (nhìn từ mặt trên, mạch 64 × 68 mm)
+
+Toạ độ tính từ góc trên-trái, đơn vị mm.
 
 - **U1:**
   - Ở mặt dưới, anten sát mép trên.
@@ -366,19 +375,29 @@ phim cảm quang khó đạt mức này, nên đã nới ra:
   - Pad GND ở đáy: đã bỏ 12 lỗ 0,2 mm (không khoan nổi), thay bằng **1 lỗ 1,2 mm**.
     Từ mặt trên, đưa mỏ hàn và thiếc qua lỗ để hàn pad đáy.
     KiCad báo `lib_footprint_mismatch` vì sửa footprint này; cảnh báo đó là đúng ý.
+  - Không đặt linh kiện cắm chồng lên vùng module, vì chân linh kiện sẽ đâm xuống đúng chỗ module nằm.
 - **J1 Micro-USB:**
   - Mép trái, miệng cổng chìa ra mép.
   - Thứ tự chân từ trên xuống là D+, D-, VBUS, **cùng thứ tự** với chân
     IO19 (D+) và IO18 (D-) của module. Nhờ vậy cặp USB đi thẳng sang trái, không bắt chéo.
-- **U2 AMS1117** ngay dưới J1: hàng chân quay lên (đón +5V), tab 3V3 quay xuống.
-  C1 ở chân VI, C2/C3 ở tab.
-- **C5 (100 nF) + C4 (10 µF)** ngay cạnh chân 1 (3V3), sát vùng cấm anten.
-- **Dưới module:** R7 (IO2), C6/R4 (EN), R6 (IO8), R5 (IO9) và nút RESET, BOOT.
+- **Cột nguồn bên trái:**
+  - C1 ngay dưới J1.
+  - U2 LD1117V33 đứng, 3 chân thẳng hàng dọc ở x = 6: IN trên, OUT giữa, GND dưới.
+  - C2 (22 µF), C3 (100 nF) ngay cạnh chân OUT.
+- **Giữa module và đường 3V3 chính:** J6 UART (nằm ngang), R7 (IO2), R8 + D2 (LED WiFi).
+- **Bên phải module:**
+  - C5 (100 nF) và C4 (10 µF) cạnh chân 1 (3V3), ngay ngoài vùng cấm anten.
+  - R5 (IO9), R6 (IO8), R4 (EN) nằm ngang, làm "cầu" cho các đường tín hiệu lọt qua.
+  - C6 và nút **RESET (SW1)** sát mép phải.
+- **Nút BOOT (SW2)** ngay dưới module.
 - **Phía dưới mạch:**
-  - Nút HOLD, MODE.
+  - Nút **HOLD (SW3)**, OLED (J4), nút **MODE (SW4)** xếp quanh màn hình: cầm
+    máy thì ngón cái bấm được cả hai nút.
   - J4 (OLED): mặt có chữ của OLED quay **lên trên**, về phía người cầm.
+  - J5 (I2C dự phòng) đứng dọc, nằm ngay trên đường SCL/SDA.
+  - R1, R2 (DNP) cạnh bus I2C.
   - J3 (GY-906) sát **mép dưới**, đối diện anten. Mặt có chữ của GY-906 quay **ra mép dưới**.
-  - J5 ở mép phải.
+  - D1 + R3 (LED nguồn) ở góc dưới-trái.
 
 > ⚠ Hướng cắm GY-906 và OLED được suy ra từ thứ tự chân bạn đọc. Bạn đọc từ mặt có
 > chữ, chân ở dưới, từ trái sang phải: GY-906 = VIN GND SCL SDA, OLED = GND VCC SCL SDA.
@@ -389,36 +408,51 @@ phim cảm quang khó đạt mức này, nên đã nới ra:
 > Nếu không đúng thì thứ tự chân trên module khác với giả định. Cần sửa schematic
 > rồi chạy lại F8 và script.
 
-### Gợi ý đi dây một mặt (để ít khuy nhất)
+### Kế hoạch đi dây một mặt (dự kiến chỉ 2 khuy)
+
+Vị trí linh kiện đã được chọn theo kế hoạch dưới đây. Đi theo thứ tự này thì các
+đường không phải cắt nhau.
 
 1. **USB:**
    - D+/D- đi thẳng từ chân IO19/IO18 sang J1: song song, ngắn, dài bằng nhau,
      **không dùng khuy**.
    - Mạch một mặt không có mặt GND bên dưới, nên để đồng GND bám hai bên cặp dây.
-2. **+5V:** từ chân VBUS (chân dưới cùng của J1) đi xuống C1 rồi vào chân VI của U2.
-3. **UART và LED WiFi:**
-   - TXD, RXD đi sang trái vào J6 (chân 2, 3).
-   - Chân LED (IO10) đi xuống R8 rồi D2.
-4. **Đi dưới bụng module:** giữa 2 cột chân có khoảng trống để đưa đường đi xuống
-   cạnh dưới module. Nên dùng cho:
-   - +3V3 đi lên chân 1.
-   - IO2 (xuống R7).
-   - EN (xuống R4, C6, SW1).
-
-   Sau khi ăn mòn, **dán băng keo Kapton hoặc quét sơn cách điện** lên các đường dưới
-   bụng module trước khi hàn module.
-5. **Đường +3V3 chính:**
-   - Từ tab U2 chạy ngang qua phía dưới module.
-   - Rẽ ra các điện trở kéo lên (R4–R7) và các header J3–J6.
-   - Có thể luồn dưới thân nút 6x6, chỗ trống giữa 2 cặp chân.
-6. **SDA, SCL, HOLD, MODE:**
-   - Đi ra bên phải module, xuống dưới, tới SW3/SW4 rồi J5, J4, J3.
-   - Header J3/J4/J5 đều có SCL, SDA ở chân 3, 4.
-7. **GND:**
-   - Mặt đồng GND sẽ bị các đường cắt thành nhiều mảng.
-   - Mảng nào KiCad còn vẽ đường bay (ratsnest) GND thì nối bằng **một khuy + dây câu**.
-   - Hay gặp nhất: mảng GND quanh pad đáy module (bị các đường dưới bụng module bao
-     quanh), và mảng giữa module với cụm dây I2C/nút bên phải.
+2. **+5V:** từ chân VBUS (chân dưới cùng của J1) ra phải một chút, rồi đi thẳng xuống theo
+   x = 6: qua C1 (+), vào chân IN của U2.
+3. **Đường 3V3 chính (TRUNK), rộng 0,8 mm:**
+   - Từ chân OUT của U2 chạy ngang sang phải ở y ≈ 30,5: qua C2 (+), C3.
+   - Tới x ≈ 37,5 thì rẽ lên, **chui dưới bụng module** (giữa pad đáy và cột chân phải),
+     vào chân 1 từ phía trong.
+   - J6 chân 4 và R7 (đầu bên phải) nối vào trunk.
+   - Sau khi ăn mòn, **dán băng keo Kapton hoặc quét sơn cách điện** lên các đường dưới
+     bụng module trước khi hàn module.
+4. **IO2:** từ chân 16 vào trong bụng module, chạy xuống theo x ≈ 24,5, ra tới R7.
+5. **UART và LED WiFi:** TXD, RXD ra trái rồi xuống J6 chân 2, 3. IO10 xuống R8 → D2.
+6. **Đường 3V3 phụ (RAIL) bên phải:**
+   - Từ chân 1 ra phải theo y = 7,1: rẽ lên C5, qua C4 (+).
+   - Rồi đi xuống theo x ≈ 53: tới R5, R6, rồi R4.
+7. **Tín hiệu bên phải:**
+   - Từ chân 2–8 ra phải rồi bẻ xuống. Thứ tự các đường từ trong ra ngoài:
+     IO9, IO8, MODE, HOLD, SCL, SDA, EN. Tất cả lọt giữa 2 chân của R5, R6.
+   - IO9 → R5 → SW2 (BOOT). IO8 → R6. EN → R4 → C6 → SW1 (RESET).
+   - MODE → SW4. HOLD đi xuống, **lọt giữa 2 hàng chân của SW4** sang trái, tới SW3.
+8. **I2C:**
+   - SCL, SDA tiếp tục xuống, rẽ trái, **xuyên qua J5**: vào chân 3, 4 từ bên phải, ra từ bên trái.
+   - SCL vào J4 chân 3 từ phía dưới.
+   - SDA đi dưới SCL, vào J4 chân 4 từ phía dưới. Một nhánh SDA rẽ xuống J3 chân 4.
+   - Từ J4 chân 3, SCL vòng lên trên, sang trái quanh đầu J4. Sau đó đi xuống qua
+     R2 (x ≈ 23,8), rồi sang phải vào J3 chân 3 từ phía trên.
+9. **3V3 cho phía dưới:**
+   - Từ trunk rẽ xuống theo x = 20: qua R3, C7, rồi sang phải vào J3 chân 1.
+   - Ở y ≈ 48,5 rẽ ngang sang phải: R2, J4 chân 2, C8, J5 chân 1, R1.
+10. **GND và khuy:** mặt đồng GND bị các đường trên chia ra. Dự kiến còn 2 mảng
+    bị cô lập, mỗi mảng nối bằng **1 khuy + dây câu**:
+    - **Mảng A:** vùng bị bao bởi cặp USB, VBUS, trunk và đường chui. Mảng này chứa
+      pad đáy module, J6 chân 1, D2. Đặt khuy câu qua trunk hoặc qua VBUS.
+    - **Mảng D:** vùng giữa trunk, đường x = 20, nhánh y = 48,5 và đường SCL. Mảng này chứa
+      chân 9 module, SW2, SW3, SW4, J4 chân 1, J5 chân 2, C8. Đặt khuy câu qua đường x = 20.
+    - Thực tế, pad đáy và chân 9 đã thông nhau bên trong module, nhưng vẫn nên câu dây
+      cho đường hồi GND ngắn và để DRC sạch.
 
 ---
 
