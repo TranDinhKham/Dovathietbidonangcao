@@ -1,12 +1,13 @@
 # Phần cứng: Thiết bị đo nhiệt độ không tiếp xúc
 
 Mạch in tự thiết kế, **không dùng kit phát triển**. Module ESP32-C3-WROOM-02 hàn
-thẳng lên PCB. Nguồn lấy từ cổng Micro-USB 5 V, hạ xuống 3,3 V bằng AMS1117.
-Mọi linh kiện được chọn để **hàn tay bằng mỏ hàn**:
+thẳng lên PCB. Nguồn lấy từ cổng Micro-USB 5 V, hạ xuống 3,3 V bằng LD1117V33.
+Mọi linh kiện được chọn để **hàn tay bằng mỏ hàn**, **ưu tiên linh kiện cắm (THT)**:
 
-- R, C, LED: loại 0805, footprint *HandSolder* (pad dài hơn bình thường).
-- Nút nhấn: loại 6x6 mm cắm xuyên lỗ (THT).
-- Header: bước 2,54 mm.
+- R: 1/4 W chân dọc trục, bước 10,16 mm. Tụ gốm: chân cắm bước 5 mm. Tụ 10/22 µF: tụ hoá Ø5 mm.
+- LED: 3 mm chân cắm. Ổn áp: LD1117V33 vỏ TO-220. Nút nhấn: 6x6 mm. Header: bước 2,54 mm.
+- Chỉ 2 linh kiện dán: module ESP32-C3-WROOM-02 (không có bản chân cắm) và cổng
+  Micro-USB Molex 105017-0001 (chân tín hiệu dán, vỏ cắm xuyên lỗ).
 
 | File | Nội dung |
 |---|---|
@@ -32,7 +33,7 @@ Sinh lại schematic (**đóng file trong KiCad trước**, vì script ghi đè 
 ## Khối 1: Nguồn & USB
 
 ```
-Micro-USB J1 --VBUS--> +5V --[C1 10uF]-- AMS1117 U2 --> +3V3 --[C2 22uF][C3 100nF]
+Micro-USB J1 --VBUS--> +5V --[C1 10uF]-- LD1117V33 U2 --> +3V3 --[C2 22uF][C3 100nF]
                                                            \--R3 1k-->LED D1-->GND
 ```
 
@@ -65,23 +66,30 @@ luôn có 5 V khi cắm cáp, nên không cần điện trở này.
 **Vì sao vỏ nối GND?** Vỏ kim loại nối GND giúp chắn nhiễu, và dẫn tĩnh điện từ
 tay hoặc cáp xuống GND thay vì đi vào chân tín hiệu.
 
-### Ổn áp AMS1117-3.3 (U2)
+### Ổn áp LD1117V33 (U2, vỏ TO-220)
 
-- AMS1117 là ổn áp tuyến tính LDO: chuyển 5 V thành 3,3 V, dòng tối đa khoảng 1 A.
-- Điện áp rơi tối thiểu khoảng 1,1 V. 5 V − 3,3 V = 1,7 V vẫn đủ.
+- LD1117V33 là ổn áp tuyến tính LDO: chuyển 5 V thành 3,3 V, dòng tối đa 800 mA.
+  Cùng họ và cùng thứ tự chân với AMS1117 (1 = GND, 2 = OUT, 3 = IN), nhưng vỏ
+  TO-220 chân cắm, dễ hàn tay.
+- Điện áp rơi khoảng 1–1,1 V. 5 V − 3,3 V = 1,7 V vẫn đủ.
 - Công suất toả nhiệt: P = (5 − 3,3) × I.
   - Với I ≈ 0,3 A (ESP32-C3 đang phát WiFi, cộng OLED và cảm biến): P ≈ 0,5 W.
-  - Vì vậy ở Bước 2 chân tab (chân 2 = VO) có **vùng đồng rộng** để tản nhiệt.
-- Footprint `SOT-223-3_TabPin2`: tab nối với chân 2 (VO), không phải GND.
+  - Vỏ TO-220 không gắn tản nhiệt có nhiệt trở khoảng 50 °C/W, nên nóng thêm
+    khoảng 25 °C. Vẫn an toàn, không cần tản nhiệt.
+- Tab kim loại của TO-220 nối với chân 2 (OUT), **không phải GND**. Đừng để tab
+  chạm vỏ kim loại hay GND.
 
 ### Tụ lọc
 
 | Tụ | Vị trí | Vai trò |
 |---|---|---|
-| C1 10 µF | Đầu vào AMS1117 (+5V) | Cáp USB dài có điện cảm. Khi dòng tăng đột ngột, điện áp ở đầu cáp bị sụt; C1 là "kho điện" tại chỗ. Nên chọn tụ chịu ≥ 10 V. |
-| C2 22 µF | Đầu ra AMS1117 (+3V3) | Datasheet AMS1117 yêu cầu tụ đầu ra ≥ 22 µF để **vòng hồi tiếp ổn định** (không tự dao động). Tụ còn cấp dòng tức thời cho ESP32-C3. |
-| C3 100 nF | Đầu ra AMS1117 | Lọc nhiễu tần số cao. Tụ lớn có điện cảm ký sinh nên kém ở tần số cao; tụ nhỏ bù vào chỗ đó. |
+| C1 10 µF/16 V (tụ hoá) | Đầu vào U2 (+5V) | Cáp USB dài có điện cảm. Khi dòng tăng đột ngột, điện áp ở đầu cáp bị sụt; C1 là "kho điện" tại chỗ. |
+| C2 22 µF/16 V (tụ hoá) | Đầu ra U2 (+3V3) | Ổn áp LDO cần tụ đầu ra đủ lớn (LD1117: ≥ 10 µF) để **vòng hồi tiếp ổn định** (không tự dao động). Tụ còn cấp dòng tức thời cho ESP32-C3. |
+| C3 100 nF (tụ gốm) | Đầu ra U2 | Lọc nhiễu tần số cao. Tụ lớn có điện cảm ký sinh nên kém ở tần số cao; tụ nhỏ bù vào chỗ đó. |
 
+> Tụ hoá có **cực tính**: chân dài / chân không có vạch là cực +, cắm vào lỗ vuông
+> (pad 1). Cắm ngược có thể làm tụ phồng hoặc nổ.
+>
 > Ghép tụ lớn + tụ nhỏ song song: tụ lớn giữ điện áp ổn định khi dòng thay đổi
 > chậm (ms), tụ nhỏ lọc nhiễu nhanh (ns, MHz).
 
@@ -89,7 +97,8 @@ tay hoặc cáp xuống GND thay vì đi vào chân tín hiệu.
 
 - Dòng qua LED: I = (3,3 V − Vf) / R = (3,3 − 2,0) / 1000 ≈ **1,3 mA**.
   - Vf (sụt áp trên LED đỏ) khoảng 2 V.
-  - LED 0805 sáng rõ từ khoảng 1 mA.
+  - LED 3 mm hiệu suất cao vẫn nhìn rõ ở khoảng 1 mA trong nhà. Muốn sáng hơn thì
+    giảm R xuống 470 Ω (khoảng 2,8 mA).
 - Không nên dùng LED xanh dương hoặc trắng với R = 1 kΩ. Vf của chúng khoảng 3 V,
   nên chỉ còn khoảng 0,3 mA, gần như không sáng. Vì vậy **D2 dùng LED vàng**
   (Vf ≈ 2 V).
@@ -129,7 +138,7 @@ của KiCad. Ba nguồn khớp nhau.
 ### Tụ khối nguồn C4 10 µF + C5 100 nF
 
 - Khi phát WiFi, ESP32-C3 kéo dòng xung khoảng 300–350 mA trong vài micro-giây.
-- Đường mạch từ AMS1117 tới module có điện trở và điện cảm, nên không cấp kịp dòng xung.
+- Đường mạch từ ổn áp U2 tới module có điện trở và điện cảm, nên không cấp kịp dòng xung.
   Điện áp sẽ bị sụt và chip có thể **reset do sụt áp (brownout)**.
 - C4 cấp dòng xung tại chỗ. C5 lọc nhiễu cao tần do chip số và mạch RF sinh ra.
 - Hai tụ phải đặt **sát chân 1 (3V3)**: dây càng ngắn thì điện cảm càng nhỏ,
@@ -232,7 +241,7 @@ GPIO bình thường.
 > trong `scripts/gen_sch.py` rồi chạy lại script.
 
 Tụ 100 nF đặt **sát chân nguồn** của từng header. Lý do:
-- Dây nối dài từ AMS1117 tới module có điện cảm.
+- Dây nối dài từ ổn áp U2 tới module có điện cảm.
 - OLED và cảm biến tiêu thụ dòng theo xung, gây nhiễu trên nguồn.
 - Tụ tại chỗ lọc nhiễu này trước khi nó lan ra cả mạch, nhất là nhiễu vào cảm
   biến đo nhiệt.
@@ -286,19 +295,19 @@ thì xung quanh anten **không được có kim loại**:
 | Ký hiệu | Giá trị | Footprint | Ghi chú |
 |---|---|---|---|
 | U1 | ESP32-C3-WROOM-02 | RF_Module:ESP32-C3-WROOM-02 | Có pad GND ở đáy |
-| U2 | AMS1117-3.3 | SOT-223-3_TabPin2 | |
+| U2 | LD1117V33 | TO-220-3_Vertical | Tab = OUT |
 | J1 | Micro-USB Molex 105017-0001 | USB_Micro-B_Molex-105017-0001 | Vỏ có chân xuyên lỗ |
 | J3, J4, J5 | Header cái 1x4 | PinSocket_1x04_P2.54mm_Vertical | |
 | J6 | Header đực 1x4 | PinHeader_1x04_P2.54mm_Vertical | UART |
-| C1, C4 | 10 µF | 0805 HandSolder | C1 chịu ≥ 10 V |
-| C2 | 22 µF | 0805 HandSolder | |
-| C3, C5, C7, C8 | 100 nF | 0805 HandSolder | |
-| C6 | 1 µF | 0805 HandSolder | |
-| R1, R2 | 4,7 kΩ | 0805 HandSolder | **DNP** |
-| R3, R8 | 1 kΩ | 0805 HandSolder | |
-| R4, R5, R6, R7 | 10 kΩ | 0805 HandSolder | |
-| D1 | LED đỏ | LED 0805 HandSolder | Nguồn |
-| D2 | LED vàng | LED 0805 HandSolder | WiFi |
+| C1, C4 | 10 µF/16 V, tụ hoá | CP_Radial_D5.0mm_P2.00mm | Có cực tính |
+| C2 | 22 µF/16 V, tụ hoá | CP_Radial_D5.0mm_P2.00mm | Có cực tính |
+| C3, C5, C7, C8 | 100 nF, tụ gốm | C_Disc_D5.0mm_W2.5mm_P5.00mm | |
+| C6 | 1 µF, tụ gốm | C_Disc_D5.0mm_W2.5mm_P5.00mm | |
+| R1, R2 | 4,7 kΩ 1/4 W | R_Axial_DIN0207 P10.16mm | **DNP** |
+| R3, R8 | 1 kΩ 1/4 W | R_Axial_DIN0207 P10.16mm | |
+| R4, R5, R6, R7 | 10 kΩ 1/4 W | R_Axial_DIN0207 P10.16mm | |
+| D1 | LED đỏ 3 mm | LED_D3.0mm | Nguồn |
+| D2 | LED vàng 3 mm | LED_D3.0mm | WiFi |
 | SW1–SW4 | Nút 6x6 | Button_Switch_THT:SW_PUSH_6mm | RESET, BOOT, HOLD, MODE |
 | H1–H4 | Lỗ M3 | MountingHole_3.2mm_M3 | |
 

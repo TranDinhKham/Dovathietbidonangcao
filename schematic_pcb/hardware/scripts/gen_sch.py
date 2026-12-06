@@ -22,7 +22,7 @@ from sexp import QStr
 HERE = os.path.dirname(os.path.abspath(__file__))
 HW = os.path.dirname(HERE)
 PROJECT = "do_nhiet"
-OUT = os.path.join(HW, PROJECT + ".kicad_sch")
+OUT = os.environ.get("GEN_SCH_OUT") or os.path.join(HW, PROJECT + ".kicad_sch")
 
 NS = uuid.UUID("6f1c2b1e-9d3a-4a51-8c55-0d0e1a7c3c11")
 
@@ -36,10 +36,11 @@ ROOT_UUID = uid("root")
 
 POWER_NETS = {"+3V3": "power:+3V3", "+5V": "power:+5V", "GND": "power:GND"}
 
-# Footprint dung chung
-FP_R = "Resistor_SMD:R_0805_2012Metric_Pad1.20x1.40mm_HandSolder"
-FP_C = "Capacitor_SMD:C_0805_2012Metric_Pad1.18x1.45mm_HandSolder"
-FP_LED = "LED_SMD:LED_0805_2012Metric_Pad1.15x1.40mm_HandSolder"
+# Footprint dung chung: UU TIEN LINH KIEN CAM (THT) de han tay va lam cau cho mach mot mat
+FP_R = "Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal"   # 1/4 W
+FP_C = "Capacitor_THT:C_Disc_D5.0mm_W2.5mm_P5.00mm"                       # tu gom
+FP_CP = "Capacitor_THT:CP_Radial_D5.0mm_P2.00mm"                          # tu hoa
+FP_LED = "LED_THT:LED_D3.0mm"
 FP_SW = "Button_Switch_THT:SW_PUSH_6mm"
 FP_SOCK4 = "Connector_PinSocket_2.54mm:PinSocket_1x04_P2.54mm_Vertical"
 FP_HDR4 = "Connector_PinHeader_2.54mm:PinHeader_1x04_P2.54mm_Vertical"
@@ -67,8 +68,10 @@ def r_pullup(ref, value, x, y, net, dnp=False, desc=None):
          ref_xy=(x + 2.54, y - 1.27), val_xy=(x + 2.54, y + 1.27))
 
 
-def cap(ref, value, x, y, top="+3V3", bot="GND", desc=None):
-    part("Device:C", ref, value, FP_C, x, y, {"1": top, "2": bot}, desc=desc)
+def cap(ref, value, x, y, top="+3V3", bot="GND", desc=None, polar=False):
+    """polar=True: tu hoa, chan 1 (+) o tren."""
+    part("Device:C_Polarized" if polar else "Device:C", ref, value, FP_CP if polar else FP_C,
+         x, y, {"1": top, "2": bot}, desc=desc)
 
 
 def r_led(rref, rval, dref, dval, x, y, top_net, desc_r=None, desc_d=None):
@@ -101,18 +104,18 @@ part("Connector:USB_B_Micro", "J1", "Micro-USB (Molex 105017-0001)",
      {"1": "+5V", "2": "USB_D-", "3": "USB_D+", "4": "NC", "5": "GND", "6": "-"},
      desc="Cong Micro-USB: cap nguon 5V va noi USB truc tiep vao ESP32-C3")
 WIRES.append(((33.02, 76.2), (35.56, 76.2)))   # Shield (chan 6) noi sang GND (chan 5)
-cap("C1", "10uF", 83.82, 68.58, top="+5V", desc="Tu loc dau vao AMS1117 (>=10V)")
-part("Regulator_Linear:AMS1117-3.3", "U2", "AMS1117-3.3",
-     "Package_TO_SOT_SMD:SOT-223-3_TabPin2", 101.6, 60.96,
+cap("C1", "10uF/16V", 83.82, 68.58, top="+5V", polar=True, desc="Tu hoa loc dau vao on ap")
+part("Regulator_Linear:LD1117V33", "U2", "LD1117V33",
+     "Package_TO_SOT_THT:TO-220-3_Vertical", 101.6, 60.96,
      {"3": "+5V", "2": "+3V3", "1": "GND"})
-cap("C2", "22uF", 121.92, 68.58, desc="Tu dau ra AMS1117 (on dinh vong hoi tiep)")
+cap("C2", "22uF/16V", 121.92, 68.58, polar=True, desc="Tu hoa dau ra on ap (LD1117 can >=10uF de on dinh)")
 cap("C3", "100nF", 134.62, 68.58, desc="Tu loc nhieu cao tan dau ra")
 r_led("R3", "1k", "D1", "LED_RED", 162.56, 58.42, "+3V3",
       desc_d="LED bao nguon 3V3 (do, Vf~2V)")
 
 note("Micro-USB không có chân CC nên không cần điện trở 5.1k.\n"
      "J1 chân 4 (ID) để trống. Vỏ (Shield) nối GND.", 22.86, 101.6)
-note("AMS1117: 5V -> 3.3V, dòng tối đa ~1A.\n"
+note("LD1117V33 (TO-220): 5V -> 3.3V, dòng tối đa 800 mA.\n"
      "C1 sát chân VI, C2 + C3 sát chân VO.", 22.86, 116.84)
 
 # =====================================================================
@@ -127,7 +130,7 @@ part("RF_Module:ESP32-C3-WROOM-02", "U1", "ESP32-C3-WROOM-02",
       "7": "IO8_STRAP", "8": "IO9_BOOT", "10": "LED_WIFI",
       "13": "USB_D-", "14": "USB_D+", "9": "GND", "19": "GND",
       "11": "UART_RXD", "12": "UART_TXD"})
-cap("C4", "10uF", 304.8, 50.8, desc="Tu khoi 3V3 sat chan 1 cua U1")
+cap("C4", "10uF/16V", 304.8, 50.8, polar=True, desc="Tu hoa khoi 3V3 sat chan 1 cua U1")
 cap("C5", "100nF", 314.96, 50.8, desc="Tu loc cao tan sat chan 1 cua U1")
 
 # EN / RESET
