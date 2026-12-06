@@ -206,13 +206,48 @@ function onSample(d) {
   appendPoint(r);
 }
 
+// --------------------------- Lịch sử ---------------------------
+// Nạp 600 mẫu gần nhất (5 phút) mà ESP32 lưu trong ring buffer. Gọi mỗi lần WebSocket
+// (kết nối lại) mở: tải lại trang thì đồ thị không bị trắng, mất mạng một lúc thì
+// khoảng trống được lấp lại.
+async function loadHistory() {
+  try {
+    const res = await fetch("/api/history", { cache: "no-store" });
+    const h = await res.json();
+    const s = h.samples || [];
+    if (!s.length) return;
+    const histLast = s[s.length - 1][0];
+    if (records.length && records[records.length - 1].ms > histLast + 5000) {
+      records = [];   // dữ liệu cũ thuộc lần chạy trước khi ESP32 khởi động lại
+    }
+    // Lịch sử không có giờ thật, chỉ có ms kể từ khi ESP32 khởi động.
+    // Ước lượng giờ thật cho CSV: mẫu mới nhất ~ bây giờ, lùi dần theo hiệu số ms.
+    const now = Date.now();
+    const toRec = ([ms, o, a]) => ({ ms, t_obj: o, t_amb: a, wall: now - (histLast - ms) });
+    // Trong lúc chờ fetch, WebSocket có thể đã đưa vài mẫu mới vào records.
+    // Ghép: [lịch sử cũ hơn mẫu đầu] + records hiện có + [lịch sử mới hơn mẫu cuối].
+    const first = records.length ? records[0].ms : Infinity;
+    const last = records.length ? records[records.length - 1].ms : -Infinity;
+    const older = s.filter((r) => r[0] < first).map(toRec);
+    const newer = s.filter((r) => r[0] > last).map(toRec);
+    records = older.concat(records, newer);
+    if (records.length > MAX_RECORDS) records = records.slice(-MAX_RECORDS);
+    if (!paused) redrawChart();
+  } catch (e) {
+    console.warn("Không tải được lịch sử:", e);
+  }
+}
+
 // --------------------------- WebSocket ---------------------------
 function connect() {
   setStatus("Đang kết nối…");
   // location.host = địa chỉ IP (hoặc tên) mà trình duyệt đang dùng để mở trang này,
   // nên trang chạy được cả ở chế độ STA lẫn AP mà không phải sửa code.
   ws = new WebSocket("ws://" + location.host + "/ws");
-  ws.onopen = () => setStatus("Đã kết nối – cập nhật mỗi 0.5 s", "ok");
+  ws.onopen = () => {
+    setStatus("Đã kết nối – cập nhật mỗi 0.5 s", "ok");
+    loadHistory();
+  };
   ws.onmessage = (ev) => {
     try { onSample(JSON.parse(ev.data)); } catch (e) { console.warn("JSON lỗi:", ev.data); }
   };

@@ -8,6 +8,7 @@
  */
 #include <stdio.h>
 #include <string.h>
+#include <stdlib.h>
 #include "esp_http_server.h"
 #include "esp_timer.h"
 #include "esp_log.h"
@@ -96,6 +97,9 @@ static esp_err_t ws_handler(httpd_req_t *req)
         return err;
     }
     ESP_LOGI(TAG, "Lenh tu web: %s", cmd);
+    if (strcmp(cmd, "reset_minmax") == 0) {
+        app_state_reset_minmax();
+    }
     return ESP_OK;
 }
 
@@ -105,9 +109,69 @@ static int build_json(char *buf, size_t len)
 {
     app_snapshot_t st;
     app_state_get(&st);
+
+    /* t_obj luôn là giá trị THẬT; khi HOLD thì thêm t_hold là giá trị đang giữ.
+     * Min/Max chưa có (vừa reset) thì gửi null để trang web hiện "--.--". */
+    char hold_part[32] = "";
+    if (st.hold) {
+        snprintf(hold_part, sizeof(hold_part), ",\"t_hold\":%.2f", st.t_hold);
+    }
+    char minmax_part[48];
+    if (st.minmax_valid) {
+        snprintf(minmax_part, sizeof(minmax_part), "\"t_min\":%.2f,\"t_max\":%.2f", st.t_min, st.t_max);
+    } else {
+        snprintf(minmax_part, sizeof(minmax_part), "\"t_min\":null,\"t_max\":null");
+    }
     return snprintf(buf, len,
-                    "{\"t_obj\":%.2f,\"t_amb\":%.2f,\"ms\":%lld,\"hold\":false,\"valid\":%s}",
-                    st.t_obj, st.t_amb, (long long)st.ms, st.valid ? "true" : "false");
+                    "{\"t_obj\":%.2f,\"t_amb\":%.2f,\"ms\":%lld,\"hold\":%s%s,%s,\"valid\":%s}",
+                    st.t_obj, st.t_amb, (long long)st.ms, st.hold ? "true" : "false",
+                    hold_part, minmax_part, st.valid ? "true" : "false");
+}
+
+/*
+ * GET /api/history : lịch sử 600 mẫu, dạng
+ *   {"period_ms":500,"samples":[[ms,t_obj,t_amb],[...],...]}
+ * Dùng mảng con [ms,obj,amb] thay vì {"ms":..,"t_obj":..} để JSON ngắn hơn gần một nửa
+ * (600 mẫu x ~25 byte ≈ 15 KB).
+ *
+ * Vì sao gửi từng đoạn (chunked) thay vì ghép cả chuỗi 15 KB rồi gửi một lần:
+ * chỉ cần bộ đệm nhỏ 1 KB, RAM không tăng vọt khi nhiều điện thoại cùng tải trang.
+ */
+static esp_err_t history_get(httpd_req_t *req)
+{
+    /* Chép lịch sử ra bản sao riêng (7.2 KB) rồi mới gửi: nếu vừa giữ mutex vừa gửi
+     * qua WiFi (có thể mất hàng trăm ms) thì task cảm biến bị chặn suốt thời gian đó.
+     * Cấp phát động vì stack của task HTTP server chỉ có 4 KB. */
+    history_sample_t *hist = malloc(HISTORY_LEN * sizeof(history_sample_t));
+    if (hist == NULL) {
+        return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Het bo nho");
+    }
+    size_t n = app_state_get_history(hist, HISTORY_LEN);
+
+    httpd_resp_set_type(req, "application/json");
+    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+
+    char buf[1024];
+    int len = snprintf(buf, sizeof(buf), "{\"period_ms\":%d,\"samples\":[", HISTORY_PERIOD_MS);
+    esp_err_t err = ESP_OK;
+    for (size_t i = 0; i < n && err == ESP_OK; i++) {
+        len += snprintf(buf + len, sizeof(buf) - len, "%s[%lu,%.2f,%.2f]", i ? "," : "",
+                        (unsigned long)hist[i].ms, hist[i].t_obj, hist[i].t_amb);
+        /* Một mẫu dài tối đa ~40 byte; còn dưới 64 byte trống thì gửi đoạn này đi */
+        if (len > (int)sizeof(buf) - 64) {
+            err = httpd_resp_send_chunk(req, buf, len);
+            len = 0;
+        }
+    }
+    free(hist);
+    if (err == ESP_OK) {
+        len += snprintf(buf + len, sizeof(buf) - len, "]}");
+        err = httpd_resp_send_chunk(req, buf, len);
+    }
+    if (err == ESP_OK) {
+        err = httpd_resp_send_chunk(req, NULL, 0);    /* đoạn rỗng = báo kết thúc phản hồi */
+    }
+    return err;
 }
 
 /*
@@ -118,7 +182,7 @@ static int build_json(char *buf, size_t len)
  */
 static void ws_broadcast_work(void *arg)
 {
-    char json[160];
+    char json[192];     /* JSON dài nhất (đủ mọi trường, số âm) khoảng 125 byte */
     int n = build_json(json, sizeof(json));
     if (n <= 0 || n >= (int)sizeof(json)) {
         return;
@@ -176,6 +240,7 @@ void web_server_start(void)
         { .uri = "/",                  .method = HTTP_GET, .handler = index_get },
         { .uri = "/chart.umd.min.js",  .method = HTTP_GET, .handler = chart_get },
         { .uri = "/favicon.ico",       .method = HTTP_GET, .handler = favicon_get },
+        { .uri = "/api/history",       .method = HTTP_GET, .handler = history_get },
         { .uri = "/ws",                .method = HTTP_GET, .handler = ws_handler,
           .is_websocket = true },
     };

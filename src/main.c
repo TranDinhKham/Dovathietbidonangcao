@@ -147,7 +147,11 @@ static void draw_measure_page(const app_snapshot_t *st)
 
     draw_status_line(st);
 
-    if (st->valid) {
+    /* Khi HOLD: số to hiện giá trị đã chụp lại, đứng yên dù cảm biến vẫn đọc tiếp.
+     * (Bản thân HOLD chỉ bật được khi đang có số đo hợp lệ.) */
+    if (st->hold) {
+        snprintf(buf, sizeof(buf), "%.1f", st->t_hold);
+    } else if (st->valid) {
         snprintf(buf, sizeof(buf), "%.1f", st->t_obj);
     } else {
         snprintf(buf, sizeof(buf), "--.-");
@@ -157,12 +161,36 @@ static void draw_measure_page(const app_snapshot_t *st)
      * Nét chữ số to bắt đầu ở y = 16 + 6; font nhỏ có 2 hàng trống phía trên -> y = 20. */
     ssd1306_draw_text(x, 20, SSD1306_DEG "C", false);
 
+    if (st->hold) {
+        /* Nhãn HOLD chữ đảo màu ở góc phải. Số dài nhất "-70.0"/"380.0" + "°C" chiếm
+         * 5*16 + 16 = 96 px, nên nhãn rộng 32 px đặt ở x = 96 vừa khít 128 px. */
+        ssd1306_draw_text(96, 24, "HOLD", true);
+    }
+
     if (st->valid) {
         snprintf(buf, sizeof(buf), "Amb %.1f" SSD1306_DEG "C", st->t_amb);
     } else {
         snprintf(buf, sizeof(buf), "Loi cam bien");
     }
     ssd1306_draw_text(0, 48, buf, false);
+}
+
+/* Trang 2: Min/Max nhiệt độ vật kể từ lần reset gần nhất */
+static void draw_minmax_page(const app_snapshot_t *st)
+{
+    char buf[24];
+
+    ssd1306_draw_text(0, 0, "MIN/MAX T.vat", false);
+    if (st->minmax_valid) {
+        snprintf(buf, sizeof(buf), "Min %6.1f" SSD1306_DEG "C", st->t_min);
+        ssd1306_draw_text(0, 16, buf, false);
+        snprintf(buf, sizeof(buf), "Max %6.1f" SSD1306_DEG "C", st->t_max);
+        ssd1306_draw_text(0, 32, buf, false);
+    } else {
+        ssd1306_draw_text(0, 16, "Min    --.-", false);
+        ssd1306_draw_text(0, 32, "Max    --.-", false);
+    }
+    ssd1306_draw_text(0, 48, "Giu MODE: reset", false);
 }
 
 /*
@@ -198,7 +226,11 @@ static void oled_task(void *arg)
         app_state_get(&st);
 
         ssd1306_clear();
-        draw_measure_page(&st);
+        if (st.page == PAGE_MINMAX) {
+            draw_minmax_page(&st);
+        } else {
+            draw_measure_page(&st);
+        }
 
         xSemaphoreTake(s_i2c_mutex, portMAX_DELAY);
         esp_err_t err = ssd1306_update();
@@ -206,6 +238,94 @@ static void oled_task(void *arg)
         if (err != ESP_OK) {
             ESP_LOGE(TAG, "Gui khung hinh OLED loi: %s -> khoi tao lai", esp_err_to_name(err));
             oled_ok = false;
+        }
+    }
+}
+
+/* ---------------------------------------------------------------------------
+ * NÚT NHẤN
+ *
+ * Chống dội (debounce) bằng cách lấy mẫu định kỳ + bộ đếm:
+ *   Tiếp điểm cơ khí khi nhấn/nhả bị "nảy" vài ms, đọc thấy 0-1-0-1 liên tục.
+ *   Task đọc chân mỗi 10 ms; chỉ khi đọc thấy mức MỚI liên tiếp DEBOUNCE_COUNT lần
+ *   (4 x 10 ms = 40 ms) mới công nhận trạng thái nút đã đổi.
+ * Vì sao không dùng ngắt GPIO: lúc nảy, ngắt sẽ bắn hàng chục lần và vẫn phải
+ * thêm timer để lọc. Quét 10 ms đơn giản, dễ giải thích và tốn CPU không đáng kể.
+ * ------------------------------------------------------------------------- */
+#define BUTTON_PERIOD_MS    10
+#define DEBOUNCE_COUNT      4
+#define LONG_PRESS_MS       1000
+
+typedef struct {
+    gpio_num_t pin;
+    bool pressed;           /* trạng thái đã lọc dội: true = đang nhấn */
+    uint8_t cnt;            /* số lần liên tiếp đọc thấy mức khác trạng thái hiện tại */
+    uint32_t held_ms;       /* đã giữ được bao lâu */
+    bool long_fired;        /* đã xử lý "giữ lâu" trong lần nhấn này chưa */
+} button_t;
+
+/* Cập nhật 1 nút; trả về true đúng một lần khi trạng thái (đã lọc) thay đổi */
+static bool button_update(button_t *b)
+{
+    bool raw_pressed = (gpio_get_level(b->pin) == 0);   /* pull-up: nhấn = mức 0 */
+    if (raw_pressed == b->pressed) {
+        b->cnt = 0;                 /* đọc giống trạng thái cũ -> huỷ đếm */
+    } else if (++b->cnt >= DEBOUNCE_COUNT) {
+        b->cnt = 0;
+        b->pressed = raw_pressed;   /* ổn định đủ lâu -> công nhận */
+        if (b->pressed) {
+            /* Chỉ xoá khi BẮT ĐẦU nhấn. Lúc nhả vẫn giữ nguyên để nơi gọi còn biết
+             * lần nhấn vừa kết thúc có phải là giữ lâu hay không. */
+            b->held_ms = 0;
+            b->long_fired = false;
+        }
+        return true;
+    }
+    if (b->pressed) {
+        b->held_ms += BUTTON_PERIOD_MS;
+    }
+    return false;
+}
+
+static void button_task(void *arg)
+{
+    button_t hold = { .pin = PIN_BTN_HOLD };
+    button_t mode = { .pin = PIN_BTN_MODE };
+
+    /* Cấu hình 2 chân nút: input + pull-up nội (nút nối xuống GND) */
+    gpio_config_t io = {
+        .pin_bit_mask = (1ULL << PIN_BTN_HOLD) | (1ULL << PIN_BTN_MODE),
+        .mode = GPIO_MODE_INPUT,
+        .pull_up_en = GPIO_PULLUP_ENABLE,
+        .pull_down_en = GPIO_PULLDOWN_DISABLE,
+        .intr_type = GPIO_INTR_DISABLE,
+    };
+    ESP_ERROR_CHECK(gpio_config(&io));
+
+    TickType_t last_wake = xTaskGetTickCount();
+    while (1) {
+        xTaskDelayUntil(&last_wake, pdMS_TO_TICKS(BUTTON_PERIOD_MS));
+
+        /* HOLD: tác dụng ngay khi NHẤN xuống (phản hồi nhanh, không cần chờ nhả) */
+        if (button_update(&hold) && hold.pressed) {
+            bool on = app_state_toggle_hold();
+            ESP_LOGI(TAG, "Nut HOLD -> %s", on ? "GIU gia tri" : "bo giu");
+        }
+
+        /* MODE có 2 chức năng nên phải phân biệt nhấn ngắn / giữ lâu:
+         *  - Giữ đủ 1 s: reset Min/Max NGAY lúc đủ 1 s (người dùng thấy hiệu ứng mà
+         *    không phải đoán lúc nào nhả), và đánh dấu để lúc nhả không chuyển trang.
+         *  - Nhấn ngắn: chỉ biết chắc là "ngắn" khi đã NHẢ ra trước 1 s, nên
+         *    chuyển trang được xử lý lúc nhả. */
+        bool changed = button_update(&mode);
+        if (mode.pressed && !mode.long_fired && mode.held_ms >= LONG_PRESS_MS) {
+            mode.long_fired = true;
+            app_state_reset_minmax();
+            ESP_LOGI(TAG, "Giu MODE > 1 s -> reset Min/Max");
+        }
+        if (changed && !mode.pressed && !mode.long_fired) {
+            app_state_next_page();
+            ESP_LOGI(TAG, "Nut MODE -> doi trang OLED");
         }
     }
 }
@@ -225,6 +345,9 @@ void app_main(void)
      * việc màn hình cập nhật trễ vài chục ms. */
     xTaskCreate(sensor_task, "sensor", 4096, NULL, 5, NULL);
     xTaskCreate(oled_task, "oled", 4096, NULL, 4, NULL);
+    /* Task nút rất nhẹ nên stack 3 KB là đủ; ưu tiên 6 (cao nhất) để quét đúng nhịp
+     * 10 ms - nó chỉ chạy vài micro giây mỗi lần nên không làm chậm task khác. */
+    xTaskCreate(button_task, "buttons", 3072, NULL, 6, NULL);
 
     /* WiFi khởi động SAU khi tạo task để trong lúc chờ kết nối (tới 10 s)
      * màn hình và cảm biến vẫn hoạt động bình thường. */
