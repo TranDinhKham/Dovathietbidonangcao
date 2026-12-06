@@ -229,6 +229,10 @@ void web_server_start(void)
      * ít dùng nhất, tránh điện thoại mở nhiều tab làm server từ chối kết nối mới. */
     cfg.lru_purge_enable = true;
     cfg.max_open_sockets = MAX_SOCKETS;
+    /* Mặc định httpd có ưu tiên 5, bằng task cảm biến. ESP32-C3 chỉ một nhân, nên hạ
+     * xuống 4: khi đang gửi trang/lịch sử cho client chậm, task cảm biến vẫn được
+     * chạy trước, giữ đúng nhịp 250 ms. (Xem bảng ưu tiên trong main.c.) */
+    cfg.task_priority = 4;
 
     esp_err_t err = httpd_start(&s_server, &cfg);
     if (err != ESP_OK) {

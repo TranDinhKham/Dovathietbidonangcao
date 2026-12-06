@@ -13,6 +13,7 @@
 #include "driver/i2c_master.h"
 #include "esp_log.h"
 #include "esp_timer.h"
+#include "esp_system.h"     /* esp_get_free_heap_size */
 
 #include "pins.h"
 #include "mlx90614.h"
@@ -33,6 +34,9 @@ static i2c_master_bus_handle_t s_i2c_bus;
  * cùng dùng bus thì một giao dịch có thể bị chen ngang. Ai muốn dùng bus thì
  * phải "cầm" mutex trước, dùng xong thì trả. */
 static SemaphoreHandle_t s_i2c_mutex;
+
+/* Giữ handle các task để in mức dùng stack định kỳ (xem cuối app_main) */
+static TaskHandle_t s_task_sensor, s_task_oled, s_task_buttons;
 
 static void i2c_bus_init(void)
 {
@@ -332,17 +336,48 @@ void app_main(void)
     app_state_init();
     i2c_bus_init();
 
-    /* Stack 4 KB đủ cho ESP_LOGI/snprintf có định dạng số thực (%f tốn stack).
-     * Ưu tiên: cảm biến (5) cao hơn OLED (4) vì lấy mẫu đúng nhịp quan trọng hơn
-     * việc màn hình cập nhật trễ vài chục ms. */
-    xTaskCreate(sensor_task, "sensor", 4096, NULL, 5, NULL);
-    xTaskCreate(oled_task, "oled", 4096, NULL, 4, NULL);
-    /* Task nút rất nhẹ nên stack 3 KB là đủ; ưu tiên 6 (cao nhất) để quét đúng nhịp
-     * 10 ms - nó chỉ chạy vài micro giây mỗi lần nên không làm chậm task khác. */
-    xTaskCreate(button_task, "buttons", 3072, NULL, 6, NULL);
+    /*
+     * ESP32-C3 chỉ có MỘT nhân CPU, nên tại mỗi thời điểm chỉ một task chạy; scheduler
+     * luôn chọn task SẴN SÀNG có ưu tiên cao nhất. Thứ tự ưu tiên vì vậy quyết định
+     * ai được phục vụ trước khi nhiều việc đến cùng lúc:
+     *   (hệ thống ESP-IDF: WiFi 23, esp_timer 22, lwIP/TCP-IP 18 - luôn cao hơn)
+     *   buttons 6 > sensor 5 > httpd 4 (đặt trong web_server.c) > oled 3
+     * - buttons cao nhất: mỗi lần chỉ chạy vài µs, nhưng cần đúng nhịp 10 ms để chống dội.
+     * - sensor trên httpd: một client web chậm (gửi /api/history 15 KB) không được làm
+     *   lệch nhịp lấy mẫu 250 ms.
+     * - oled thấp nhất: màn hình cập nhật trễ vài chục ms không ai nhận ra.
+     * Không task nào bị "đói" CPU, vì mọi task đều ngủ (xTaskDelayUntil, chờ I2C/socket)
+     * phần lớn thời gian. Giao dịch I2C dùng ngắt nên 92 ms gửi khung OLED không chiếm CPU.
+     * Không dùng xTaskCreatePinnedToCore: chip một nhân thì không có gì để ghim.
+     *
+     * Stack 4 KB đủ cho snprintf/ESP_LOG có số thực (%f tốn stack); task nút chỉ cần 3 KB.
+     * Con số thật được in định kỳ ở vòng lặp cuối hàm này để kiểm chứng trên board.
+     */
+    xTaskCreate(button_task, "buttons", 3072, NULL, 6, &s_task_buttons);
+    xTaskCreate(sensor_task, "sensor", 4096, NULL, 5, &s_task_sensor);
+    xTaskCreate(oled_task, "oled", 4096, NULL, 3, &s_task_oled);
 
     /* WiFi khởi động SAU khi tạo task để trong lúc chờ kết nối (tới 10 s)
      * màn hình và cảm biến vẫn hoạt động bình thường. */
     wifi_start();
     web_server_start();
+
+    /*
+     * Tận dụng luôn task của app_main (nếu return thì ESP-IDF xoá task này) để in
+     * tình trạng bộ nhớ mỗi 30 s:
+     *  - heap còn trống, và mức thấp nhất từng xuống tới (nếu tụt dần = rò rỉ bộ nhớ);
+     *  - "high water mark": phần stack CHƯA BAO GIỜ bị dùng của từng task. Còn dưới
+     *    ~500 byte là nguy cơ tràn stack, nên tăng kích thước khi tạo task.
+     */
+    while (1) {
+        vTaskDelay(pdMS_TO_TICKS(30000));
+        TaskHandle_t httpd = xTaskGetHandle("httpd");
+        ESP_LOGI(TAG, "Heap trong: %lu B (thap nhat %lu B) | stack con du: sensor %u, oled %u, "
+                 "buttons %u, httpd %u B",
+                 (unsigned long)esp_get_free_heap_size(), (unsigned long)esp_get_minimum_free_heap_size(),
+                 (unsigned)uxTaskGetStackHighWaterMark(s_task_sensor),
+                 (unsigned)uxTaskGetStackHighWaterMark(s_task_oled),
+                 (unsigned)uxTaskGetStackHighWaterMark(s_task_buttons),
+                 httpd ? (unsigned)uxTaskGetStackHighWaterMark(httpd) : 0u);
+    }
 }

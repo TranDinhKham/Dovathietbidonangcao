@@ -21,4 +21,24 @@ menu "Do nhiet - Cau hinh WiFi"
         int "Thoi gian cho ket noi STA truoc khi chuyen sang AP (ms)"
         default 10000
 
+    # Mạch tự làm: lúc phát WiFi chip hút dòng đỉnh > 300 mA, nguồn yếu sẽ sụt áp
+    # làm chip tự reset (brownout). Giảm công suất phát -> giảm dòng đỉnh.
+    config DONHIET_WIFI_LIMIT_TX_POWER
+        bool "Gioi han cong suat phat WiFi (bat neu bi brownout reset)"
+        default n
+        help
+            Bat khi log co dong "Brownout detector was triggered" luc WiFi khoi dong.
+            Firmware goi esp_wifi_set_max_tx_power() sau khi bat WiFi.
+            Cach sua goc re van la phan cung: tu >= 10 uF + 100 nF sat chan 3V3,
+            LDO chiu >= 500 mA.
+
+    config DONHIET_WIFI_MAX_TX_POWER_DBM
+        int "Cong suat phat toi da (dBm)"
+        depends on DONHIET_WIFI_LIMIT_TX_POWER
+        range 2 20
+        default 15
+        help
+            Mac dinh cua chip la ~20 dBm. 15 dBm van du phu song mot phong lab,
+            nhung dong dinh nho hon ro ret.
+
 endmenu

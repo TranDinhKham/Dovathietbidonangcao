@@ -109,6 +109,29 @@ static void event_handler(void *arg, esp_event_base_t base, int32_t id, void *da
     }
 }
 
+/*
+ * Giới hạn công suất phát (tuỳ chọn trong menuconfig, mặc định TẮT).
+ * Vì sao cần: khi phát WiFi, ESP32-C3 hút dòng đỉnh > 300 mA trong vài ms. Trên PCB
+ * tự làm, nếu LDO 3.3 V hoặc tụ lọc yếu thì điện áp sụt dưới ngưỡng brownout
+ * (~2.4-2.6 V) -> chip tự reset, log có dòng "Brownout detector was triggered".
+ * Phát yếu hơn thì dòng đỉnh nhỏ hơn. Đổi lại tầm phủ sóng giảm, trong phòng lab vẫn đủ.
+ * Phải gọi SAU esp_wifi_start() (API yêu cầu vậy), và gọi lại mỗi lần start WiFi.
+ * Nếu vẫn brownout ngay lúc WiFi khởi động (trước khi kịp gọi hàm này) thì giảm thêm
+ * mục Component config -> PHY -> "Max WiFi TX power" trong menuconfig.
+ */
+static void apply_tx_power_limit(void)
+{
+#if CONFIG_DONHIET_WIFI_LIMIT_TX_POWER
+    /* Đơn vị của API là 0.25 dBm, nên dBm x 4 */
+    int8_t q = (int8_t)(CONFIG_DONHIET_WIFI_MAX_TX_POWER_DBM * 4);
+    esp_err_t err = esp_wifi_set_max_tx_power(q);
+    int8_t actual = 0;
+    esp_wifi_get_max_tx_power(&actual);
+    ESP_LOGW(TAG, "Gioi han cong suat phat: dat %d dBm -> thuc te %.2f dBm (%s)",
+             CONFIG_DONHIET_WIFI_MAX_TX_POWER_DBM, actual / 4.0, esp_err_to_name(err));
+#endif
+}
+
 static void start_ap(void)
 {
     wifi_config_t cfg = { 0 };
@@ -122,6 +145,7 @@ static void start_ap(void)
     ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_AP));
     ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_AP, &cfg));
     ESP_ERROR_CHECK(esp_wifi_start());
+    apply_tx_power_limit();
 
     /* Netif AP mặc định của ESP-IDF dùng IP tĩnh 192.168.4.1 và tự bật DHCP server
      * cấp IP 192.168.4.x cho điện thoại. Đọc lại IP thật từ netif để hiển thị. */
@@ -183,6 +207,7 @@ void wifi_start(void)
     ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
     ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_STA, &sta));
     ESP_ERROR_CHECK(esp_wifi_start());   /* -> sự kiện STA_START -> handler gọi connect */
+    apply_tx_power_limit();
     ESP_LOGI(TAG, "Dang ket noi \"%s\" (cho toi da %d ms)...", CONFIG_DONHIET_WIFI_SSID,
              CONFIG_DONHIET_WIFI_TIMEOUT_MS);
 
