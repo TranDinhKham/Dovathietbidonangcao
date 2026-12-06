@@ -203,6 +203,7 @@ for ref, fp in FP.items():
     if ref[0] in "RC" and "C_Disc" in fp.GetFPIDAsString() or ref[0] == "R" and ref[1:].isdigit():
         (x1, y1), (x2, y2) = pad_pos(fp, "1"), pad_pos(fp, "2")
         ref_at(ref, (x1 + x2) / 2, (y1 + y2) / 2, 90 if abs(x1 - x2) < 0.1 else 0)
+ref_at("C1", 8.6, 18.0)        # tranh day cau 1 (y = 24.25) va chu UART
 ref_at("C2", 12.5, 35.8)
 ref_at("C8", 38.2, 55.6)
 ref_at("J4", 31.0, 55.6)
@@ -210,6 +211,7 @@ ref_at("J4", 31.0, 55.6)
 # --- Lo vit M3
 for ref, (hx, hy) in zip(("H1", "H2", "H3", "H4"), ((3.5, 3.5), (W - 3.5, 3.5), (3.5, H - 3.5), (W - 3.5, H - 3.5))):
     place(ref, hx, hy, TOP, 0)
+    FP[ref].Reference().SetVisible(False)     # chu H1/H2 nam ngoai mep mach -> an
 
 # ------------------------------------------------------------ pad GND day module: lo de han tu mat tren
 EPAD_HOLE_DRILL, EPAD_HOLE_SIZE = 1.2, 2.2
@@ -317,12 +319,13 @@ ns.RecomputeEffectiveNetclasses() if hasattr(ns, "RecomputeEffectiveNetclasses")
 with open(os.path.join(HW, "do_nhiet.kicad_dru"), "w", encoding="utf-8", newline="\n") as f:
     f.write('(version 1)\n'
             '# Chan tin hieu Micro-USB buoc 0.65 mm: khe giua 2 pad chi ~0.25 mm.\n'
+            '# (khong ap cho dong do GND: dong van cach chan J1 0.5 mm, de an mon)\n'
             '(rule "J1 buoc chan nho"\n'
-            '  (condition "A.memberOfFootprint(\'J1\') || B.memberOfFootprint(\'J1\')")\n'
+            '  (condition "(A.memberOfFootprint(\'J1\') || B.memberOfFootprint(\'J1\')) && A.Type != \'Zone\' && B.Type != \'Zone\'")\n'
             '  (constraint clearance (min 0.2mm)))\n'
             '# Vung toe chan Micro-USB (rule area USB_FANOUT, do route_pcb.py tao): D+/D-/+5V ra khoi chan buoc 0.65 mm\n'
             '(rule "USB toe chan"\n'
-            '  (condition "A.intersectsArea(\'USB_FANOUT\') && B.intersectsArea(\'USB_FANOUT\')")\n'
+            '  (condition "A.intersectsArea(\'USB_FANOUT\') && B.intersectsArea(\'USB_FANOUT\') && A.Type != \'Zone\' && B.Type != \'Zone\'")\n'
             '  (constraint clearance (min 0.2mm)))\n')
 
 # ------------------------------------------------------------ chu tren lop silkscreen mat tren
@@ -345,7 +348,7 @@ TEXTS = [
     ("OLED: mat chu ^", 31.0, 49.6, 0.8),
     ("RESET", 57.25, 41.8, 0.8),
     ("BOOT", 31.6, 34.75, 0.8),
-    ("HOLD", 18.6, 39.3, 0.8),
+    ("HOLD", 18.6, 43.25, 0.8),
     ("MODE", 47.4, 43.25, 0.8),
     ("USB", 3.5, 8.0, 0.8),
     ("UART:G TX RX 3V3", 15.5, 19.8, 0.8),

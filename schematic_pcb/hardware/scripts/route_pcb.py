@@ -85,16 +85,116 @@ def cxy(idx):
 
 
 # ------------------------------------------------------------ xoa day cu (tien trinh rieng)
-def strip_tracks(path):
+def jumper_silk_items(b):
+    """Net ve day cau tren lop chu mat tren (do script nay tao): duong + so thu tu."""
+    out = []
+    for d in b.GetDrawings():
+        if d.GetLayer() != pcbnew.F_SilkS:
+            continue
+        if isinstance(d, pcbnew.PCB_TEXT):
+            if d.GetText().isdigit() or d.GetText().startswith("CAU"):   # so thu tu day cau
+                out.append(d)
+        elif isinstance(d, pcbnew.PCB_SHAPE):
+            out.append(d)
+    return out
+
+
+def strip_tracks(path, silk_only=False):
     b = pcbnew.LoadBoard(path)
     # lay het danh sach TRUOC khi xoa (sau Remove, wrapper SWIG cua KiCad 9 hay hong)
-    zones = [z for z in (b.GetArea(i) for i in range(b.GetAreaCount())) if z.GetZoneName() == "USB_FANOUT"]
-    tracks = list(b.GetTracks())
-    for z in zones:
-        b.Remove(z)
-    for t in tracks:
-        b.Remove(t)
+    silk = jumper_silk_items(b)
+    zones = [] if silk_only else [z for z in (b.GetArea(i) for i in range(b.GetAreaCount()))
+                                  if z.GetZoneName() == "USB_FANOUT"]
+    tracks = [] if silk_only else list(b.GetTracks())
+    for item in silk + zones + tracks:
+        b.Remove(item)
     pcbnew.SaveBoard(path, b)
+
+
+# ------------------------------------------------------------ ve day cau len lop chu mat tren
+SILK_W = 0.3          # be rong net ve
+SILK_GAP = VIA_D / 2 + 0.25   # net ve dung cach tam khuy
+
+
+def draw_jumpers(b):
+    """Moi doan F.Cu = 1 day cau. Ve net trang (F.Silkscreen) noi 2 khuy + so thu tu n
+    de nhin thang tren mach la biet cau day o dau. Tra ve danh sach day cau."""
+    vias = [(ToMM(v.GetPosition().x), ToMM(v.GetPosition().y)) for v in b.GetTracks()
+            if isinstance(v, pcbnew.PCB_VIA)]
+    segs = [((ToMM(t.GetStart().x), ToMM(t.GetStart().y)), (ToMM(t.GetEnd().x), ToMM(t.GetEnd().y)), t.GetNetname())
+            for t in b.GetTracks() if not isinstance(t, pcbnew.PCB_VIA) and t.GetLayer() == pcbnew.F_Cu]
+    # vat can cho chu so: chan linh kien, khuy, net ve / chu silkscreen mat tren
+    def rect(bb):
+        return (ToMM(bb.GetLeft()), ToMM(bb.GetTop()), ToMM(bb.GetRight()), ToMM(bb.GetBottom()))
+    obstacles = []
+    for fp in b.GetFootprints():
+        obstacles += [rect(p.GetBoundingBox()) for p in fp.Pads()]
+        if not fp.IsFlipped():
+            obstacles += [rect(g.GetBoundingBox()) for g in fp.GraphicalItems() if g.GetLayer() == pcbnew.F_SilkS]
+            obstacles.append(rect(fp.Reference().GetBoundingBox()))
+    obstacles += [rect(d.GetBoundingBox()) for d in b.GetDrawings() if d.GetLayer() == pcbnew.F_SilkS]
+    obstacles += [(x - VIA_D / 2, y - VIA_D / 2, x + VIA_D / 2, y + VIA_D / 2) for x, y in vias]
+
+    def at_via(pt):
+        return any(math.hypot(pt[0] - vx, pt[1] - vy) < 0.05 for vx, vy in vias)
+
+    # gom cac doan F.Cu noi tiep nhau thanh tung day
+    chains = []
+    for a, c, net in segs:
+        for ch in chains:
+            if ch["net"] == net and (a in ch["pts"] or c in ch["pts"]):
+                ch["segs"].append((a, c))
+                ch["pts"] |= {a, c}
+                break
+        else:
+            chains.append(dict(net=net, segs=[(a, c)], pts={a, c}))
+    chains.sort(key=lambda ch: (min(p[1] for p in ch["pts"]), min(p[0] for p in ch["pts"])))
+
+    for k, ch in enumerate(chains, 1):
+        for a, c in ch["segs"]:
+            L = math.hypot(c[0] - a[0], c[1] - a[1])
+            ux, uy = (c[0] - a[0]) / L, (c[1] - a[1]) / L
+            ga = SILK_GAP if at_via(a) else 0
+            gc = SILK_GAP if at_via(c) else 0
+            if L - ga - gc < 0.5:
+                continue
+            s = pcbnew.PCB_SHAPE(b, pcbnew.SHAPE_T_SEGMENT)
+            s.SetLayer(pcbnew.F_SilkS)
+            s.SetStart(VECTOR2I(FromMM(a[0] + ux * ga), FromMM(a[1] + uy * ga)))
+            s.SetEnd(VECTOR2I(FromMM(c[0] - ux * gc), FromMM(c[1] - uy * gc)))
+            s.SetWidth(FromMM(SILK_W))
+            b.Add(s)
+        # so thu tu: thu vai cho (2 ben day, 2 dau day), chon cho xa chu / chan linh kien nhat
+        a, c = max(ch["segs"], key=lambda sc: math.hypot(sc[1][0] - sc[0][0], sc[1][1] - sc[0][1]))
+        L = math.hypot(c[0] - a[0], c[1] - a[1])
+        ux, uy = (c[0] - a[0]) / L, (c[1] - a[1]) / L
+        hw, hh = 1.0 * 0.45 + 0.2, 0.7
+        mx, my = (a[0] + c[0]) / 2, (a[1] + c[1]) / 2
+        off_end = SILK_GAP + 0.3 + (hw if abs(ux) > abs(uy) else hh)
+        cands = [(mx - uy * 1.3 * sg, my + ux * 1.3 * sg) for sg in (1, -1)]
+        cands += [(a[0] - ux * off_end, a[1] - uy * off_end), (c[0] + ux * off_end, c[1] + uy * off_end)]
+
+        def gap(q):
+            x0, y0, x1, y1 = q[0] - hw, q[1] - hh, q[0] + hw, q[1] + hh
+            if x0 < 0.5 or y0 < 0.5 or x1 > W_BOARD - 0.5 or y1 > H_BOARD - 0.5:
+                return -1
+            g = 1e9
+            for r in obstacles:
+                dx = max(r[0] - x1, x0 - r[2], 0)
+                dy = max(r[1] - y1, y0 - r[3], 0)
+                g = min(g, math.hypot(dx, dy))
+            return g
+        tx, ty = max(cands, key=gap)
+        t = pcbnew.PCB_TEXT(b)
+        t.SetText(f"{k}")
+        t.SetPosition(VECTOR2I(FromMM(tx), FromMM(ty)))
+        t.SetLayer(pcbnew.F_SilkS)
+        t.SetTextSize(VECTOR2I(FromMM(1.0), FromMM(1.0)))
+        t.SetTextThickness(FromMM(0.18))
+        b.Add(t)
+        ch["label"] = (round(tx, 1), round(ty, 1))
+        ch["k"] = k
+    return chains
 
 
 # ------------------------------------------------------------ hinh hoc
@@ -178,10 +278,26 @@ def read_pads(b):
     return pads
 
 
+def read_bodies(b):
+    """Vung than (courtyard) linh kien mat TREN: khuy va day cau khong duoc nam duoi than
+    linh kien, vi linh kien cam vao se che lo, khong luon day duoc."""
+    rects = []
+    for fp in b.GetFootprints():
+        if fp.IsFlipped():
+            continue
+        fp.BuildCourtyardCaches()
+        bb = fp.GetCourtyard(pcbnew.F_CrtYd).BBox()
+        if bb.GetWidth() > 0:
+            rects.append((ToMM(bb.GetLeft()), ToMM(bb.GetTop()), ToMM(bb.GetRight()), ToMM(bb.GetBottom())))
+    return rects
+
+
 # ------------------------------------------------------------ bo dinh tuyen
 class Router:
-    def __init__(self, pads, fixed):
+    def __init__(self, pads, fixed, bodies=()):
         self.pads = pads
+        self.body = (np.minimum.reduce([dist_rect(*r) for r in bodies]) if bodies
+                     else np.full((NY, NX), 1e9, np.float32))
         for p in pads:
             p["d"] = pad_dist(p).astype(np.float32)
         self.edge = edge_inside()
@@ -212,7 +328,7 @@ class Router:
         blk = (self.edge < EDGE_CLR + q + M) | (self.ko < q + M)
         need = CLR + q + M
         if lay == LAY_F:
-            blk = blk | (self.all_pads_F < need)
+            blk = blk | (self.all_pads_F < need) | (self.body < q + 0.05)
         else:
             for n in self.nets:
                 if n != net:
@@ -523,7 +639,8 @@ def add_fanout_area(b):
 DRU_RULE = (
     "# Vung toe chan Micro-USB (rule area USB_FANOUT): D+/D-/+5V ra khoi chan buoc 0.65 mm\n"
     '(rule "USB toe chan"\n'
-    "  (condition \"A.intersectsArea('USB_FANOUT') && B.intersectsArea('USB_FANOUT')\")\n"
+    "  (condition \"A.intersectsArea('USB_FANOUT') && B.intersectsArea('USB_FANOUT')"
+    " && A.Type != 'Zone' && B.Type != 'Zone'\")\n"
     "  (constraint clearance (min 0.2mm)))\n")
 
 
@@ -561,12 +678,23 @@ def main():
     if len(sys.argv) > 1 and sys.argv[1] == "--strip":
         strip_tracks(PCB)
         return
+    if len(sys.argv) > 1 and sys.argv[1] == "--strip-silk":
+        strip_tracks(PCB, silk_only=True)
+        return
+    if len(sys.argv) > 1 and sys.argv[1] == "--silk":
+        # chi ve lai net day cau tren lop chu, giu nguyen duong day
+        subprocess.run([sys.executable, os.path.abspath(__file__), "--strip-silk"], check=True,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        b = pcbnew.LoadBoard(PCB)
+        report_jumpers(draw_jumpers(b))
+        pcbnew.SaveBoard(PCB, b)
+        return
     subprocess.run([sys.executable, os.path.abspath(__file__), "--strip"], check=True,
                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     t0 = time.time()
     b = pcbnew.LoadBoard(PCB)
     pads = read_pads(b)
-    r = Router(pads, FIXED)
+    r = Router(pads, FIXED, read_bodies(b))
     nets = [n for n in r.nets if n not in SKIP_NETS and not n.startswith("_lo_")
             and not n.startswith("unconnected-")]
     # net nhieu chan / dai di truoc
@@ -583,8 +711,15 @@ def main():
     nvia = write_routes(b, r, nets, lambda n: WIDTH.get(n, DEFAULT_W))
     add_fanout_area(b)
     ensure_dru_rule()
+    report_jumpers(draw_jumpers(b))
     fill_save(b)
     print(f"Tin hieu: {nvia} khuy. Thoi gian {time.time() - t0:.0f}s")
+
+
+def report_jumpers(chains):
+    for ch in chains:
+        ends = sorted(ch["pts"])
+        print(f"  Day cau {ch['k']} ({ch['net']}): {ends[0]} -> {ends[-1]}, so ghi tai {ch['label']}")
 
 
 if __name__ == "__main__":

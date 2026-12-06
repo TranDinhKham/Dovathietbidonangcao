@@ -363,7 +363,7 @@ phim cảm quang khó đạt mức này, nên đã nới ra:
 | Net class USB (USB_D+, USB_D-) | 0,4 mm (bằng bề rộng pad Micro-USB) |
 | Khuy (via) | 1,8 mm / lỗ 0,9 mm |
 | Đồng cách mép mạch | 0,5 mm |
-| Luật riêng `do_nhiet.kicad_dru` | Chân Micro-USB bước 0,65 mm, khe giữa pad chỉ 0,25 mm → cho phép khe 0,2 mm quanh J1 |
+| Luật riêng `do_nhiet.kicad_dru` | Chân Micro-USB bước 0,65 mm, khe giữa pad chỉ 0,25 mm → cho phép khe 0,2 mm quanh J1 và vùng `USB_FANOUT`. **Không áp cho đồng đổ GND**: mảng GND vẫn cách chân J1 0,5 mm cho dễ ăn mòn. |
 
 > ⚠ 5 chân tín hiệu của J1 có khe giữa các pad chỉ khoảng 0,25 mm. Đây là chỗ khó
 > ăn mòn nhất: cần bản in sắc nét và soi kính lúp kiểm tra chạm chập sau khi ăn mòn.
@@ -450,17 +450,26 @@ Toạ độ tính từ góc trên-trái, đơn vị mm.
 
 | Dây | Khuy (x, y) mm | Vắt qua | Nối |
 |---|---|---|---|
-| 1 | (4, 23) ↔ (8, 23) | đường +5V (x = 6) | GND quanh C1/J1 với GND của J6 |
-| 2 | (17, 43) ↔ (21, 43) | đường 3V3 (x ≈ 19,5) | GND bên trái (U2, D1, C7) với GND khu nút SW3 |
+| 1 | (4; 24,25) ↔ (8; 24,25), giữa C1 và U2 | đường +5V (x = 6) | GND quanh C1/J1 với GND của J6 |
+| 2 | (17; 38,5) ↔ (21; 38,5), ngay trên nút HOLD | đường 3V3 (x ≈ 19,5) | GND bên trái (U2, D1, C7) với GND khu nút SW3 |
 
-Hàn dây ở **mặt trên** (mặt linh kiện): luồn sợi dây đồng qua 2 khuy, hàn ở mặt dưới.
+- Mỗi dây được **vẽ bằng nét trắng trên silkscreen mặt trên**, kèm số **1**, **2**.
+  Nhìn thẳng lên mạch (hoặc bản `ban_do_day_cau_mat_tren.pdf`) là biết câu dây ở đâu.
+- Khuy không được nằm dưới **thân linh kiện** (courtyard), vì linh kiện cắm vào sẽ che lỗ,
+  không luồn dây được. Script cấm vùng này khi chọn chỗ đặt khuy.
+- Hàn dây ở **mặt trên** (mặt linh kiện): luồn sợi dây đồng qua 2 khuy, hàn ở mặt dưới.
+- Chỉ vẽ lại nét dây câu, giữ nguyên đường đồng:
+  `"D:\KiCad\bin\python.exe" scripts\route_pcb.py --silk`
 
-**Đường chạy dưới bụng module U1** (mặt dưới):
-- 3V3 dọc x ≈ 37.
-- GND từ pad đáy xuống D2.
-- IO2 dọc x ≈ 25.
+**Đường chạy dưới bụng module U1** (mặt dưới; module chiếm x 22–40, y 0–20):
+- 3V3 dọc x ≈ 36,75, và một nhánh 3V3 ngang y ≈ 10,75 (x 28,25 → 36,75) rồi xuống theo x = 27.
+  Nhánh này chỉ cách pad GND đáy module khoảng 0,7 mm.
+- GND từ pad đáy xuống D2, dọc x ≈ 30,75.
+- IO2 dọc x = 25.
+- BTN_HOLD dọc x ≈ 38,25 (y 13,5 → 19,5), sát cột chân phải.
 
-Sau khi ăn mòn, **dán Kapton hoặc quét sơn cách điện** lên vùng này trước khi hàn module.
+Sau khi ăn mòn, **dán Kapton hoặc quét sơn cách điện** lên vùng này trước khi hàn module,
+chừa lại các pad và lỗ hàn pad đáy.
 
 ### File gia công: `gerber.zip`
 
@@ -468,21 +477,26 @@ Sau khi ăn mòn, **dán Kapton hoặc quét sơn cách điện** lên vùng nà
 |---|---|
 | `in_ui_mat_dong_B.Cu.pdf` | **In để ủi / phơi.** Đen trắng, tỉ lệ 1:1, có chấm tâm lỗ khoan. In **không lật** (xem dưới). |
 | `ban_do_day_cau_mat_tren.pdf` | Bản đồ mặt trên: silkscreen + 2 dây câu (F.Cu). Để cắm linh kiện và câu dây. |
-| `do_nhiet.drl`, `do_nhiet-drl_map.pdf` | File khoan và sơ đồ lỗ: mũi 0,6 / 0,8 / 0,85 / 0,9 / 1,0 / 1,1 / 1,2 / 3,2 mm. |
-| `*-B_Cu.gbl`, `*-F_Cu.gtl`, mask, silk, `*-Edge_Cuts.gm1` | Gerber chuẩn, nếu sau này đặt xưởng làm. **F.Cu chỉ là bản đồ dây câu**: nếu đặt xưởng làm mạch 2 lớp thì dây câu thành đường đồng thật. |
+| `do_nhiet.drl`, `do_nhiet-drl_map.pdf` | File khoan và sơ đồ lỗ: 84 lỗ, mũi 0,6 / 0,8 / 0,85 / 0,9 / 1,0 / 1,1 / 1,2 / 3,2 mm. |
+| `*-B_Cu.gbl`, `*-F_Cu.gtl`, mask, silk, `*-Edge_Cuts.gm1`, `do_nhiet-job.gbrjob` | Gerber chuẩn, nếu sau này đặt xưởng làm (`.gbrjob` là file mô tả bộ Gerber cho xưởng). **F.Cu chỉ là bản đồ dây câu**: nếu đặt xưởng làm mạch 2 lớp thì dây câu thành đường đồng thật. |
+
+> ⚠ **2 chân vỏ của J1 là lỗ oval 0,6 × 1,3 mm**, khoan tay không ra oval được.
+> Khoan 2 lỗ tròn 0,6 mm sát nhau rồi dũa nối lại, hoặc khoan một lỗ tròn 1,0–1,3 mm.
+> Vỏ J1 chủ yếu giữ chắc bằng các pad dán, nên lỗ hơi rộng cũng không sao.
 
 **Vì sao in mặt dưới KHÔNG lật?**
-- PDF vẽ mặt đồng như khi **nhìn xuyên từ trên xuống**.
-- Úp giấy lên mặt đồng thì hình bị lật một lần. Lật mạch lại để nhìn mặt đồng từ dưới lên thì lật thêm lần nữa.
-- Hai lần lật triệt tiêu nhau, nên hình in ra là đúng.
-- **Kiểm tra:** trên bản in, cổng USB phải ở **bên trái** khi đặt anten lên trên.
-  Đó là đúng hướng nhìn từ mặt linh kiện.
+- Mặt đồng ở dưới. Khi lật mạch lên để nhìn mặt đồng, hình ta thấy là **ảnh gương** của
+  hình nhìn từ trên xuống.
+- Ủi giấy úp mặt mực xuống đồng thì hình trên giấy cũng bị **lật gương** một lần.
+- Vậy chỉ cần in đúng hình nhìn từ trên xuống, tức PDF như KiCad xuất, **không lật**.
+  Quy tắc chung: lớp dưới in không lật, lớp trên in lật.
+- **Kiểm tra:** trên bản in, khi đặt anten lên trên thì cổng USB phải ở **bên trái**.
 
 Xuất lại sau khi sửa mạch:
 ```
-"D:\KiCadin\kicad-cli.exe" pcb export gerbers -l B.Cu,F.Cu,B.Mask,F.Mask,B.Silkscreen,F.Silkscreen,Edge.Cuts -o gerber\ do_nhiet.kicad_pcb
-"D:\KiCadin\kicad-cli.exe" pcb export drill --generate-map --map-format pdf -o gerber\ do_nhiet.kicad_pcb
-"D:\KiCadin\kicad-cli.exe" pcb export pdf -l B.Cu,Edge.Cuts --black-and-white --exclude-refdes --exclude-value --drill-shape-opt 1 -o gerber\in_ui_mat_dong_B.Cu.pdf do_nhiet.kicad_pcb
+"D:\KiCad\bin\kicad-cli.exe" pcb export gerbers -l B.Cu,F.Cu,B.Mask,F.Mask,B.Silkscreen,F.Silkscreen,Edge.Cuts -o gerber\ do_nhiet.kicad_pcb
+"D:\KiCad\bin\kicad-cli.exe" pcb export drill --generate-map --map-format pdf -o gerber\ do_nhiet.kicad_pcb
+"D:\KiCad\bin\kicad-cli.exe" pcb export pdf -l B.Cu,Edge.Cuts --black-and-white --exclude-refdes --exclude-value --drill-shape-opt 1 -o gerber\in_ui_mat_dong_B.Cu.pdf do_nhiet.kicad_pcb
 ```
 rồi nén thư mục `gerber\` thành `gerber.zip`.
 

@@ -1,9 +1,10 @@
 (version 1)
 # Chan tin hieu Micro-USB buoc 0.65 mm: khe giua 2 pad chi ~0.25 mm.
+# (khong ap cho dong do GND: dong van cach chan J1 0.5 mm, de an mon)
 (rule "J1 buoc chan nho"
-  (condition "A.memberOfFootprint('J1') || B.memberOfFootprint('J1')")
+  (condition "(A.memberOfFootprint('J1') || B.memberOfFootprint('J1')) && A.Type != 'Zone' && B.Type != 'Zone'")
   (constraint clearance (min 0.2mm)))
 # Vung toe chan Micro-USB (rule area USB_FANOUT): D+/D-/+5V ra khoi chan buoc 0.65 mm
 (rule "USB toe chan"
-  (condition "A.intersectsArea('USB_FANOUT') && B.intersectsArea('USB_FANOUT')")
+  (condition "A.intersectsArea('USB_FANOUT') && B.intersectsArea('USB_FANOUT') && A.Type != 'Zone' && B.Type != 'Zone'")
   (constraint clearance (min 0.2mm)))
