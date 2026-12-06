@@ -1,0 +1,309 @@
+# Phần cứng: Thiết bị đo nhiệt độ không tiếp xúc
+
+Mạch in tự thiết kế, **không dùng kit phát triển**. Module ESP32-C3-WROOM-02 hàn
+thẳng lên PCB. Nguồn lấy từ cổng Micro-USB 5 V, hạ xuống 3,3 V bằng AMS1117.
+Mọi linh kiện được chọn để **hàn tay bằng mỏ hàn**:
+
+- R, C, LED: loại 0805, footprint *HandSolder* (pad dài hơn bình thường).
+- Nút nhấn: loại 6x6 mm cắm xuyên lỗ (THT).
+- Header: bước 2,54 mm.
+
+| File | Nội dung |
+|---|---|
+| `do_nhiet.kicad_pro` | Project KiCad 9 |
+| `do_nhiet.kicad_sch` | Schematic, **sinh bằng** `scripts/gen_sch.py` |
+| `do_nhiet_schematic.pdf` | Bản in schematic |
+| `erc.rpt` | Kết quả ERC (0 lỗi, 0 cảnh báo) |
+| `scripts/gen_sch.py` | Mô tả mạch bằng Python, chạy ra file `.kicad_sch` |
+| `scripts/sexp.py` | Đọc/ghi S-expression, lấy symbol từ thư viện chuẩn KiCad |
+
+Sinh lại schematic (**đóng file trong KiCad trước**, vì script ghi đè file):
+
+```
+"D:\KiCad\bin\python.exe" scripts\gen_sch.py
+"D:\KiCad\bin\kicad-cli.exe" sch erc --severity-all do_nhiet.kicad_sch
+```
+
+> Khi đã sửa schematic bằng tay trong KiCad thì **không chạy lại script nữa**:
+> file KiCad trở thành bản chính.
+
+---
+
+## Khối 1: Nguồn & USB
+
+```
+Micro-USB J1 --VBUS--> +5V --[C1 10uF]-- AMS1117 U2 --> +3V3 --[C2 22uF][C3 100nF]
+                                                           \--R3 1k-->LED D1-->GND
+```
+
+### Cổng Micro-USB (J1, Molex 105017-0001)
+
+| Chân | Tên | Nối tới | Ghi chú |
+|---|---|---|---|
+| 1 | VBUS | +5V | Nguồn 5 V từ máy tính/cục sạc |
+| 2 | D- | USB_D- → IO18 | |
+| 3 | D+ | USB_D+ → IO19 | |
+| 4 | ID | **để trống** (dấu X) | xem bên dưới |
+| 5 | GND | GND | |
+| 6 | Shield (vỏ) | GND | 4 chân vỏ cắm xuyên lỗ, giữ cổng chắc khi cắm rút |
+
+**Vì sao chân ID để trống?** Chân ID dùng cho USB OTG, để thiết bị biết mình
+đóng vai gì:
+
+- ID nối GND: thiết bị làm **host** (cấp nguồn, điều khiển bus), ví dụ điện thoại
+  cắm cáp OTG.
+- ID để hở: thiết bị là **device** (nhận nguồn).
+
+Mạch này luôn là device (cắm vào máy tính để nạp code và lấy nguồn), nên chân ID
+để trống. Trên schematic có dấu "no connect" để ERC không báo lỗi.
+
+**Vì sao không có điện trở 5,1 kΩ như cổng USB-C?** Điện trở 5,1 kΩ xuống GND
+ở chân CC là cách cổng USB-C báo cho nguồn biết "tôi là thiết bị, hãy cấp 5 V".
+Thiếu điện trở này thì cáp C–C không cấp điện. Micro-USB không có chân CC: VBUS
+luôn có 5 V khi cắm cáp, nên không cần điện trở này.
+
+**Vì sao vỏ nối GND?** Vỏ kim loại nối GND giúp chắn nhiễu, và dẫn tĩnh điện từ
+tay hoặc cáp xuống GND thay vì đi vào chân tín hiệu.
+
+### Ổn áp AMS1117-3.3 (U2)
+
+- AMS1117 là ổn áp tuyến tính LDO: chuyển 5 V thành 3,3 V, dòng tối đa khoảng 1 A.
+- Điện áp rơi tối thiểu khoảng 1,1 V. 5 V − 3,3 V = 1,7 V vẫn đủ.
+- Công suất toả nhiệt: P = (5 − 3,3) × I.
+  - Với I ≈ 0,3 A (ESP32-C3 đang phát WiFi, cộng OLED và cảm biến): P ≈ 0,5 W.
+  - Vì vậy ở Bước 2 chân tab (chân 2 = VO) có **vùng đồng rộng** để tản nhiệt.
+- Footprint `SOT-223-3_TabPin2`: tab nối với chân 2 (VO), không phải GND.
+
+### Tụ lọc
+
+| Tụ | Vị trí | Vai trò |
+|---|---|---|
+| C1 10 µF | Đầu vào AMS1117 (+5V) | Cáp USB dài có điện cảm. Khi dòng tăng đột ngột, điện áp ở đầu cáp bị sụt; C1 là "kho điện" tại chỗ. Nên chọn tụ chịu ≥ 10 V. |
+| C2 22 µF | Đầu ra AMS1117 (+3V3) | Datasheet AMS1117 yêu cầu tụ đầu ra ≥ 22 µF để **vòng hồi tiếp ổn định** (không tự dao động). Tụ còn cấp dòng tức thời cho ESP32-C3. |
+| C3 100 nF | Đầu ra AMS1117 | Lọc nhiễu tần số cao. Tụ lớn có điện cảm ký sinh nên kém ở tần số cao; tụ nhỏ bù vào chỗ đó. |
+
+> Ghép tụ lớn + tụ nhỏ song song: tụ lớn giữ điện áp ổn định khi dòng thay đổi
+> chậm (ms), tụ nhỏ lọc nhiễu nhanh (ns, MHz).
+
+### LED nguồn (D1 + R3)
+
+- Dòng qua LED: I = (3,3 V − Vf) / R = (3,3 − 2,0) / 1000 ≈ **1,3 mA**.
+  - Vf (sụt áp trên LED đỏ) khoảng 2 V.
+  - LED 0805 sáng rõ từ khoảng 1 mA.
+- Không nên dùng LED xanh dương hoặc trắng với R = 1 kΩ. Vf của chúng khoảng 3 V,
+  nên chỉ còn khoảng 0,3 mA, gần như không sáng. Vì vậy **D2 dùng LED vàng**
+  (Vf ≈ 2 V).
+
+---
+
+## Khối 2: ESP32-C3-WROOM-02 (U1)
+
+### Bảng chân module → net
+
+Đã đối chiếu với **Table 3-1 Pin Definitions** trong datasheet Espressif
+ESP32-C3-WROOM-02 v1.7, và với symbol/footprint `RF_Module:ESP32-C3-WROOM-02`
+của KiCad. Ba nguồn khớp nhau.
+
+| Chân | Tên | Chức năng (datasheet) | Net trên mạch | Nối tới |
+|---|---|---|---|---|
+| 1 | 3V3 | Nguồn | +3V3 | U2, C4, C5 |
+| 2 | EN | Bật chip (mức cao) | EN | R4 kéo lên, C6 xuống GND, SW1 RESET |
+| 3 | IO4 | GPIO4 | I2C_SDA | J3, J4, J5, R1 (DNP) |
+| 4 | IO5 | GPIO5 | I2C_SCL | J3, J4, J5, R2 (DNP) |
+| 5 | IO6 | GPIO6 | BTN_HOLD | SW3 xuống GND |
+| 6 | IO7 | GPIO7 | BTN_MODE | SW4 xuống GND |
+| 7 | IO8 | GPIO8, **strapping** | IO8_STRAP | R6 10k kéo lên |
+| 8 | IO9 | GPIO9, **strapping** | IO9_BOOT | R5 10k kéo lên, SW2 BOOT |
+| 9 | GND | Mass | GND | |
+| 10 | IO10 | GPIO10 | LED_WIFI | R8 1k → D2 |
+| 11 | RXD | GPIO20, U0RXD | UART_RXD | J6 chân 3 |
+| 12 | TXD | GPIO21, U0TXD | UART_TXD | J6 chân 2 |
+| 13 | IO18 | GPIO18, USB_D- | USB_D- | J1 chân 2 |
+| 14 | IO19 | GPIO19, USB_D+ | USB_D+ | J1 chân 3 |
+| 15 | IO3 | GPIO3 | *(không dùng)* | |
+| 16 | IO2 | GPIO2, **strapping** | IO2_STRAP | R7 10k kéo lên |
+| 17 | IO1 | GPIO1 | *(không dùng)* | |
+| 18 | IO0 | GPIO0 | *(không dùng)* | |
+| 19 | GND (pad đáy) | Mass, tản nhiệt | GND | |
+
+### Tụ khối nguồn C4 10 µF + C5 100 nF
+
+- Khi phát WiFi, ESP32-C3 kéo dòng xung khoảng 300–350 mA trong vài micro-giây.
+- Đường mạch từ AMS1117 tới module có điện trở và điện cảm, nên không cấp kịp dòng xung.
+  Điện áp sẽ bị sụt và chip có thể **reset do sụt áp (brownout)**.
+- C4 cấp dòng xung tại chỗ. C5 lọc nhiễu cao tần do chip số và mạch RF sinh ra.
+- Hai tụ phải đặt **sát chân 1 (3V3)**: dây càng ngắn thì điện cảm càng nhỏ,
+  tụ càng phát huy tác dụng.
+
+### Mạch EN: R4 10 kΩ + C6 1 µF + SW1 RESET
+
+- EN = 1 thì chip chạy, EN = 0 thì chip tắt. Datasheet ghi: *không được để EN thả nổi*.
+- R4 kéo EN lên 3,3 V. C6 làm EN lên **từ từ** với hằng số thời gian
+  τ = R × C = 10 kΩ × 1 µF = **10 ms**.
+- **Vì sao cần trễ?** Khi vừa cắm điện, điện áp 3,3 V tăng dần chứ không lên ngay.
+  Nếu chip khởi động lúc nguồn chưa ổn định, nó có thể chạy sai hoặc treo.
+  Tụ C6 giữ EN ở mức thấp cho tới khi nguồn đã ổn định.
+  - Datasheet (Chương 4 và mục Hardware Design) gợi ý đúng R = 10 kΩ, C = 1 µF.
+- **Nút RESET (SW1)** nối EN xuống GND: bấm thì chip tắt, nhả ra thì C6 nạp lại
+  qua R4 và chip khởi động lại.
+
+### Chân strapping: IO2, IO8, IO9
+
+Chân strapping là chân mà chip **đọc mức logic đúng lúc khởi động** (khi EN vừa
+lên 1) để chọn chế độ boot. Chip chốt giá trị này lại; sau đó chân mới dùng như
+GPIO bình thường.
+
+| Chế độ boot | GPIO2 | GPIO8 | GPIO9 |
+|---|---|---|---|
+| Chạy chương trình (SPI boot) | 1 | tuỳ ý | **1** |
+| Nạp code (Joint Download: USB hoặc UART) | 1 | **1** | **0** |
+
+- **IO9 (BOOT):**
+  - Bên trong chip có điện trở kéo lên yếu, mặc định = 1, tức là chạy chương trình.
+  - R5 10 kΩ kéo lên thêm cho chắc. Bấm **SW2 BOOT** kéo IO9 = 0 để vào chế độ nạp.
+  - Thao tác: giữ BOOT, nhấn-nhả RESET, rồi nhả BOOT.
+- **IO8:**
+  - Mặc định **thả nổi** (không có điện trở kéo bên trong).
+  - Chế độ nạp **bắt buộc IO8 = 1**, nên phải có R6 kéo lên.
+  - Nếu IO8 bị kéo xuống (ví dụ nối LED xuống GND) thì sẽ **không nạp code được**.
+- **IO2:**
+  - Mặc định thả nổi. Datasheet ghi IO2 thật ra không quyết định chế độ boot,
+    nhưng *khuyến nghị kéo lên để tránh nhiễu (glitch)*. Vì vậy có R7.
+- **Không nối thêm gì vào IO2, IO8.** Một mạch ngoài (LED, nút, cảm biến) có thể
+  kéo mức logic sai lúc khởi động, khiến chip vào nhầm chế độ.
+
+### USB trực tiếp (IO18 = D-, IO19 = D+)
+
+- ESP32-C3 có sẵn khối **USB Serial/JTAG** bên trong chip. Cắm cáp là máy tính
+  nhận cổng COM để nạp code và xem log, không cần chip chuyển đổi
+  (CH340, CP2102) như trên kit.
+- USB 2.0 Full-speed (12 Mbit/s) truyền tín hiệu vi sai trên cặp D+/D-, trở
+  kháng vi sai khoảng 90 Ω.
+- **Khi đi dây:**
+  - D+ và D- đi song song, ngắn, dài bằng nhau.
+  - Không đổi lớp (không đi qua via).
+  - Có mặt GND liền bên dưới.
+
+### Header UART dự phòng J6
+
+| J6 | 1 | 2 | 3 | 4 |
+|---|---|---|---|---|
+| Net | GND | UART_TXD (IO21) | UART_RXD (IO20) | +3V3 |
+
+- Dùng khi đường USB có lỗi: nạp bằng mạch USB-UART rời, chọn mức **3,3 V**.
+- Nối **chéo**: TXD của mạch → RX của USB-UART, RXD của mạch → TX của USB-UART,
+  GND → GND.
+- Nạp qua UART cũng phải vào chế độ nạp bằng nút BOOT + RESET.
+
+---
+
+## Khối 3: Ngoại vi
+
+### Bus I2C: SDA = IO4, SCL = IO5
+
+- I2C dùng ngõ ra **cực máng hở (open-drain)**: thiết bị chỉ **kéo xuống 0**,
+  không tự đẩy lên 1. Mức 1 có được là nhờ **điện trở kéo lên**.
+  - Nhờ vậy nhiều thiết bị dùng chung 2 dây mà không bị chập khi một bên xuất 0,
+    bên kia xuất 1.
+  - Thiếu điện trở kéo lên thì đường dây không bao giờ lên mức 1, và bus không chạy.
+- R1, R2 = 4,7 kΩ là giá trị phổ biến cho 100–400 kHz.
+  - Điện trở nhỏ hơn: cạnh lên nhanh hơn nhưng tốn dòng hơn.
+  - Điện trở lớn hơn: cạnh lên chậm, dễ lỗi ở tốc độ cao.
+- **Đánh dấu DNP (Do Not Populate, không hàn):**
+  - Module GY-906 và OLED thường **đã có sẵn** điện trở kéo lên trên board module.
+  - Các điện trở này mắc song song nhau. Hàn thêm R1, R2 thì tổng điện trở kéo
+    lên càng nhỏ, và dòng kéo xuống càng lớn.
+  - Chỉ hàn R1, R2 khi đo thấy module **không có** điện trở kéo lên.
+- MLX90614 dùng giao thức SMBus, tốc độ tối đa **100 kHz**. Firmware nên chạy
+  bus I2C ở 100 kHz.
+
+### Header module
+
+| Header | Chân 1 | Chân 2 | Chân 3 | Chân 4 | Tụ lọc |
+|---|---|---|---|---|---|
+| J3: GY-906 (MLX90614) | VIN (+3V3) | GND | SCL | SDA | C7 100 nF |
+| J4: OLED SSD1306 | GND | VCC (+3V3) | SCL | SDA | C8 100 nF |
+| J5: I2C dự phòng | +3V3 | GND | SCL | SDA | |
+
+> ⚠ Thứ tự chân GY-906 và OLED **khác nhau tuỳ lô hàng**. Module cắm thẳng vào
+> header, nên đảo VCC với GND có thể làm hỏng module. **Đối chiếu với chữ in trên
+> module thật trước khi đặt mạch.** Nếu khác, sửa `GY906_PINS` / `OLED_PINS`
+> trong `scripts/gen_sch.py` rồi chạy lại script.
+
+Tụ 100 nF đặt **sát chân nguồn** của từng header. Lý do:
+- Dây nối dài từ AMS1117 tới module có điện cảm.
+- OLED và cảm biến tiêu thụ dòng theo xung, gây nhiễu trên nguồn.
+- Tụ tại chỗ lọc nhiễu này trước khi nó lan ra cả mạch, nhất là nhiễu vào cảm
+  biến đo nhiệt.
+
+### Nút HOLD (SW3, IO6) và MODE (SW4, IO7)
+
+- Nút nối GPIO **xuống GND**. Firmware bật **pull-up nội** (khoảng 45 kΩ) nên
+  không cần điện trở ngoài.
+  - Nhả nút: GPIO = 1. Nhấn nút: GPIO = 0 (tích cực mức thấp).
+- IO6, IO7 **không phải chân strapping**, nên lỡ bấm nút lúc cắm điện cũng không
+  làm chip boot sai.
+- Firmware cần **chống dội phím (debounce)**, khoảng 20–50 ms.
+
+### LED WiFi (D2 + R8, IO10)
+
+- IO10 = 1 thì có dòng chạy qua R8 và D2 xuống GND, LED sáng.
+- I ≈ (3,3 − 2,0) / 1 kΩ ≈ 1,3 mA, rất nhỏ so với khả năng cấp dòng của GPIO.
+
+### Lỗ bắt vít H1–H4
+
+Lỗ M3 (đường kính 3,2 mm) ở 4 góc mạch. Lỗ không mạ, không nối điện.
+
+---
+
+## Vùng cấm dưới anten (làm ở Bước 2)
+
+Anten PCB của module là một đường đồng in ở đầu module. Muốn phát/thu sóng tốt
+thì xung quanh anten **không được có kim loại**:
+
+- Đồng (mặt GND, track) dưới anten **chặn và hấp thụ sóng**, làm lệch tần số
+  cộng hưởng của anten. Hậu quả là sóng WiFi yếu, mất kết nối.
+- Vì vậy dưới vùng anten phải có **keepout** trên **cả 2 lớp**: không đổ đồng,
+  không track, không via.
+- Espressif khuyến nghị đặt module **sát mép mạch, anten chìa ra ngoài mép** (hoặc
+  khoét bỏ phần mạch dưới anten). Không đặt linh kiện kim loại (cổng USB, header,
+  pin, vít) gần anten.
+- Kích thước vùng cấm lấy theo *Figure 11-1* trong datasheet ESP32-C3-WROOM-02 và
+  tài liệu *ESP32-C3 Hardware Design Guidelines*.
+
+---
+
+## Danh sách linh kiện (BOM)
+
+| Ký hiệu | Giá trị | Footprint | Ghi chú |
+|---|---|---|---|
+| U1 | ESP32-C3-WROOM-02 | RF_Module:ESP32-C3-WROOM-02 | Có pad GND ở đáy |
+| U2 | AMS1117-3.3 | SOT-223-3_TabPin2 | |
+| J1 | Micro-USB Molex 105017-0001 | USB_Micro-B_Molex-105017-0001 | Vỏ có chân xuyên lỗ |
+| J3, J4, J5 | Header cái 1x4 | PinSocket_1x04_P2.54mm_Vertical | |
+| J6 | Header đực 1x4 | PinHeader_1x04_P2.54mm_Vertical | UART |
+| C1, C4 | 10 µF | 0805 HandSolder | C1 chịu ≥ 10 V |
+| C2 | 22 µF | 0805 HandSolder | |
+| C3, C5, C7, C8 | 100 nF | 0805 HandSolder | |
+| C6 | 1 µF | 0805 HandSolder | |
+| R1, R2 | 4,7 kΩ | 0805 HandSolder | **DNP** |
+| R3, R8 | 1 kΩ | 0805 HandSolder | |
+| R4, R5, R6, R7 | 10 kΩ | 0805 HandSolder | |
+| D1 | LED đỏ | LED 0805 HandSolder | Nguồn |
+| D2 | LED vàng | LED 0805 HandSolder | WiFi |
+| SW1–SW4 | Nút 6x6 | Button_Switch_THT:SW_PUSH_6mm | RESET, BOOT, HOLD, MODE |
+| H1–H4 | Lỗ M3 | MountingHole_3.2mm_M3 | |
+
+## Việc cần làm ngoài phần cứng
+
+Firmware đang viết cho ESP32 (NodeMCU-32S). Với mạch này cần:
+- Đổi board sang ESP32-C3 trong `platformio.ini`.
+- Sửa `src/pins.h` theo bảng sau:
+
+| Chức năng | GPIO |
+|---|---|
+| I2C SDA | IO4 |
+| I2C SCL | IO5 |
+| HOLD | IO6 |
+| MODE | IO7 |
+| LED WiFi | IO10 |

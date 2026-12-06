@@ -1,0 +1,8 @@
+# File tam / ca nhan cua KiCad
+*-backups/
+*.kicad_prl
+*.lck
+_autosave-*
+~*.kicad_*
+fp-info-cache
+__pycache__/
