@@ -1,12 +1,20 @@
 # sdkconfig.defaults - Cau hinh mac dinh cua project, duoc ap dung khi sdkconfig
-# chua ton tai (xoa sdkconfig.nodemcu-32s de ap dung lai).
+# chua ton tai (xoa sdkconfig.esp32c3 de ap dung lai).
 
 # Bat WebSocket trong esp_http_server (mac dinh tat de tiet kiem flash)
 CONFIG_HTTPD_WS_SUPPORT=y
 
-# NodeMCU-32S co flash 4 MB. Phan vung "single app large" cho app 1.5 MB thay vi 1 MB:
-# firmware co WiFi + web server + Chart.js da sat 90% cua 1 MB.
-# (PlatformIO lay bang phan vung tu board_build.partitions trong platformio.ini;
-#  dong duoi giu cho sdkconfig khop voi bang phan vung that.)
+# Log (ESP_LOGx, printf) di qua bo USB Serial/JTAG co san trong ESP32-C3: cam USB-C la
+# xem duoc log, mach khong can chip USB-UART (CH340/CP2102) rieng.
+CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
+
+# Module ESP32-C3-WROOM-02 co flash 4 MB. Doc flash che do DIO (an toan cho moi chip flash),
+# khop voi board_build.flash_mode = dio trong platformio.ini.
 CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
-CONFIG_PARTITION_TABLE_SINGLE_APP_LARGE=y
+CONFIG_ESPTOOLPY_FLASHMODE_DIO=y
+
+# Bang phan vung rieng (partitions.csv): app 3 MB thay vi 1 MB mac dinh.
+# PlatformIO doc bang phan vung tu board_build.partitions trong platformio.ini;
+# hai dong duoi giu cho sdkconfig khop voi bang phan vung that.
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"

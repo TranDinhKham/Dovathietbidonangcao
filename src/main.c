@@ -60,7 +60,6 @@ static void i2c_bus_init(void)
 static void sensor_task(void *arg)
 {
     bool sensor_ok = false;
-    bool led = false;
     TickType_t last_wake = xTaskGetTickCount();
 
     while (1) {
@@ -84,10 +83,6 @@ static void sensor_task(void *arg)
         e1 = mlx90614_read_object(&t_obj);
         e2 = mlx90614_read_ambient(&t_amb);
         xSemaphoreGive(s_i2c_mutex);    /* trả bus ngay sau khi đọc xong, không giữ lâu */
-
-        /* Đảo LED trên board mỗi lần đọc: nhìn LED nháy là biết task còn sống. */
-        led = !led;
-        gpio_set_level(PIN_LED_BOARD, led);
 
         if (e1 == MLX90614_OK && e2 == MLX90614_OK) {
             /* esp_timer_get_time() tính bằng micro giây kể từ khi khởi động */
@@ -333,9 +328,6 @@ static void button_task(void *arg)
 void app_main(void)
 {
     ESP_LOGI(TAG, "Khoi dong firmware do nhiet do khong tiep xuc");
-
-    gpio_reset_pin(PIN_LED_BOARD);
-    gpio_set_direction(PIN_LED_BOARD, GPIO_MODE_OUTPUT);
 
     app_state_init();
     i2c_bus_init();

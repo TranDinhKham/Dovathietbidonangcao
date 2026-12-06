@@ -1,0 +1,8 @@
+# Bang phan vung flash 4 MB cho ESP32-C3-WROOM-02.
+# Ly do: app ~950 KB chiem 92.7% phan vung app mac dinh (1 MB), gan nhu khong con cho
+# de them tinh nang. Chi co 1 app (khong OTA) nen danh han 3 MB cho app.
+# 0x0000-0x8FFF la bootloader + bang phan vung (do ESP-IDF tu dat).
+# Name,   Type, SubType, Offset,  Size,     Flags
+nvs,      data, nvs,     0x9000,  0x6000,
+phy_init, data, phy,     0xf000,  0x1000,
+factory,  app,  factory, 0x10000, 0x300000,

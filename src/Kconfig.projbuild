@@ -1,7 +1,7 @@
 # Menu cấu hình riêng của project, hiện trong: pio run -t menuconfig
 # Vì sao để SSID/mật khẩu ở đây thay vì viết cứng trong code:
 #  - đổi mạng WiFi không phải sửa code;
-#  - giá trị được lưu trong sdkconfig.nodemcu-32s (đã .gitignore) nên mật khẩu
+#  - giá trị được lưu trong sdkconfig.esp32c3 (đã .gitignore) nên mật khẩu
 #    không bị đẩy lên git.
 menu "Do nhiet - Cau hinh WiFi"
 

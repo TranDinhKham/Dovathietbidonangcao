@@ -6,5 +6,5 @@
 
 # sdkconfig sinh tu dong khi build, co the chua mat khau WiFi -> khong dua len git.
 # Cau hinh mac dinh can giu nam trong sdkconfig.defaults
-sdkconfig.nodemcu-32s
+sdkconfig.esp32c3
 sdkconfig.old
