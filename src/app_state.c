@@ -43,6 +43,14 @@ void app_state_report_error(void)
     xSemaphoreGive(s_mutex);
 }
 
+void app_state_set_net(net_mode_t mode, const char *ip)
+{
+    xSemaphoreTake(s_mutex, portMAX_DELAY);
+    s_state.net_mode = mode;
+    strlcpy(s_state.ip, ip, sizeof(s_state.ip));    /* strlcpy luôn kết thúc chuỗi bằng '\0' */
+    xSemaphoreGive(s_mutex);
+}
+
 void app_state_get(app_snapshot_t *out)
 {
     xSemaphoreTake(s_mutex, portMAX_DELAY);

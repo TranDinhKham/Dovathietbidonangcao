@@ -5,6 +5,7 @@
  */
 #include <stdbool.h>
 #include <stdio.h>
+#include <string.h>
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "freertos/semphr.h"
@@ -17,6 +18,7 @@
 #include "mlx90614.h"
 #include "ssd1306.h"
 #include "app_state.h"
+#include "wifi.h"
 
 static const char *TAG = "main";
 
@@ -109,18 +111,40 @@ static void sensor_task(void *arg)
 }
 
 /* ---------------------------------------------------------------------------
- * Vẽ màn hình đo (trang 1). Bố cục 128x64:
+ * CÁC HÀM VẼ OLED. Màn hình đo (trang 1) có bố cục 128x64:
  *   y = 0..15  : dòng trạng thái (WiFi / IP)
  *   y = 16..47 : nhiệt độ vật, số to 16x32, 1 chữ số thập phân + "°C"
  *   y = 48..63 : nhiệt độ môi trường, chữ nhỏ
  * Chỉ hiện 1 chữ số thập phân vì sai số MLX90614 cỡ ±0.5 °C: chữ số thứ hai
  * chỉ là nhiễu, nhảy liên tục làm khó đọc. (Web vẫn hiển thị 2 số lẻ.)
  * ------------------------------------------------------------------------- */
+/* Dòng trạng thái mạng: rộng tối đa 16 ký tự (128 px / 8 px) */
+static void draw_status_line(const app_snapshot_t *st)
+{
+    char buf[24];
+    switch (st->net_mode) {
+    case NET_STA:
+        /* IP dài nhất 15 ký tự; chỉ thêm tiền tố "STA " khi còn đủ chỗ */
+        snprintf(buf, sizeof(buf), strlen(st->ip) <= 12 ? "STA %s" : "%s", st->ip);
+        break;
+    case NET_AP:
+        snprintf(buf, sizeof(buf), strlen(st->ip) <= 13 ? "AP %s" : "%s", st->ip);
+        break;
+    case NET_STA_LOST:
+        snprintf(buf, sizeof(buf), "WiFi: mat mang");
+        break;
+    default:
+        snprintf(buf, sizeof(buf), "WiFi: ket noi..");
+        break;
+    }
+    ssd1306_draw_text(0, 0, buf, false);
+}
+
 static void draw_measure_page(const app_snapshot_t *st)
 {
     char buf[24];
 
-    ssd1306_draw_text(0, 0, "WiFi: --", false);
+    draw_status_line(st);
 
     if (st->valid) {
         snprintf(buf, sizeof(buf), "%.1f", st->t_obj);
@@ -200,4 +224,8 @@ void app_main(void)
      * việc màn hình cập nhật trễ vài chục ms. */
     xTaskCreate(sensor_task, "sensor", 4096, NULL, 5, NULL);
     xTaskCreate(oled_task, "oled", 4096, NULL, 4, NULL);
+
+    /* WiFi khởi động SAU khi tạo task để trong lúc chờ kết nối (tới 10 s)
+     * màn hình và cảm biến vẫn hoạt động bình thường. */
+    wifi_start();
 }
