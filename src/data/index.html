@@ -11,6 +11,7 @@
     --obj: #e4572e; --amb: #2e86de; --ok: #22a06b; --warn: #d9822b; --bad: #d64545;
   }
   * { box-sizing: border-box; }
+  [hidden] { display: none !important; }  /* để thuộc tính hidden thắng display:flex bên dưới */
   body {
     margin: 0; background: var(--bg); color: var(--text);
     font: 15px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
@@ -74,7 +75,7 @@
     </div>
   </section>
 
-  <section class="minmax">
+  <section class="minmax" id="minmaxBox" hidden>
     <div class="card"><span class="label">Min (vật)</span><span id="tMin" class="num">--.--</span> °C</div>
     <div class="card"><span class="label">Max (vật)</span><span id="tMax" class="num">--.--</span> °C</div>
     <button id="btnReset">Reset Min/Max</button>
@@ -98,16 +99,168 @@
 "use strict";
 const $ = (id) => document.getElementById(id);
 
+const MAX_POINTS = 120;       // số điểm giữ trên đồ thị (120 x 0.5 s = 1 phút)
+const MAX_RECORDS = 7200;     // số mẫu giữ trong bộ nhớ trình duyệt để xuất CSV (1 giờ)
+const RECONNECT_MS = 2000;    // mất WebSocket thì thử kết nối lại sau 2 s
+
+// records: mọi mẫu đã nhận kể từ lúc mở trang (hoặc lần Xoá gần nhất) -> dùng cho CSV.
+// Đồ thị chỉ hiển thị MAX_POINTS mẫu cuối của mảng này.
+let records = [];
+let paused = false;
+let ws = null;
+
 function setStatus(text, cls) {
   $("status").textContent = text;
   $("dot").className = "dot" + (cls ? " " + cls : "");
 }
 
+const fmt = (v) => (typeof v === "number" && isFinite(v)) ? v.toFixed(2) : "--.--";
+
+// Trục X là số giây kể từ khi ESP32 khởi động (ms/1000), hiển thị dạng h:mm:ss.
+// Dùng trục "linear" chứ không dùng trục "time" của Chart.js, vì trục time cần thêm
+// thư viện xử lý ngày giờ (adapter) - tức là thêm một thư viện ngoài nữa.
+function secToClock(sec) {
+  sec = Math.floor(sec);
+  const h = Math.floor(sec / 3600), m = Math.floor(sec / 60) % 60, s = sec % 60;
+  return (h ? h + ":" + String(m).padStart(2, "0") : m) + ":" + String(s).padStart(2, "0");
+}
+
+// ----------------------------- Đồ thị -----------------------------
+let chart = null;
 if (typeof Chart === "undefined") {
   setStatus("Không tải được Chart.js", "bad");
 } else {
-  setStatus("Trang tĩnh – Chart.js v" + Chart.version + " đã tải (chưa có WebSocket)", "ok");
+  chart = new Chart($("chart"), {
+    type: "line",
+    data: {
+      datasets: [
+        { label: "Nhiệt độ vật (°C)", data: [], borderColor: "#e4572e", backgroundColor: "#e4572e" },
+        { label: "Môi trường (°C)", data: [], borderColor: "#2e86de", backgroundColor: "#2e86de" },
+      ],
+    },
+    options: {
+      animation: false,          // tắt hiệu ứng: cập nhật 2 lần/giây, hiệu ứng chỉ làm tốn CPU điện thoại
+      maintainAspectRatio: false,
+      parsing: false,            // dữ liệu đã ở dạng {x, y} -> Chart.js khỏi phải phân tích lại
+      normalized: true,
+      interaction: { mode: "index", intersect: false },
+      elements: { point: { radius: 0 }, line: { borderWidth: 2, tension: 0.2 } },
+      scales: {
+        x: { type: "linear", ticks: { callback: (v) => secToClock(v), maxTicksLimit: 6 } },
+        y: { title: { display: true, text: "°C" } },
+      },
+      plugins: { legend: { labels: { boxWidth: 12 } } },
+    },
+  });
 }
+
+// Vẽ lại toàn bộ đồ thị từ MAX_POINTS mẫu cuối (dùng khi Tiếp tục, Xoá, nạp lịch sử)
+function redrawChart() {
+  if (!chart) return;
+  const last = records.slice(-MAX_POINTS);
+  chart.data.datasets[0].data = last.map((r) => ({ x: r.ms / 1000, y: r.t_obj }));
+  chart.data.datasets[1].data = last.map((r) => ({ x: r.ms / 1000, y: r.t_amb }));
+  chart.update("none");
+}
+
+// Thêm 1 điểm vào cuối; quá MAX_POINTS thì bỏ điểm đầu (cửa sổ trượt)
+function appendPoint(r) {
+  if (!chart || paused) return;
+  const [obj, amb] = chart.data.datasets;
+  obj.data.push({ x: r.ms / 1000, y: r.t_obj });
+  amb.data.push({ x: r.ms / 1000, y: r.t_amb });
+  while (obj.data.length > MAX_POINTS) { obj.data.shift(); amb.data.shift(); }
+  chart.update("none");
+}
+
+// --------------------------- Nhận dữ liệu ---------------------------
+function onSample(d) {
+  // Ô số lớn: đang HOLD thì hiện giá trị đang giữ, kèm nhãn HOLD
+  const held = d.hold === true && typeof d.t_hold === "number";
+  $("tObj").textContent = d.valid === false ? "Lỗi" : fmt(held ? d.t_hold : d.t_obj);
+  $("tAmb").textContent = d.valid === false ? "Lỗi" : fmt(d.t_amb);
+  $("holdBadge").classList.toggle("on", held);
+
+  if ("t_min" in d) {
+    $("minmaxBox").hidden = false;
+    $("tMin").textContent = fmt(d.t_min);
+    $("tMax").textContent = fmt(d.t_max);
+  }
+
+  // Không đưa mẫu lỗi vào đồ thị; bỏ mẫu trùng thời điểm (cảm biến chưa có mẫu mới)
+  if (d.valid === false) return;
+  const last = records[records.length - 1];
+  if (last && d.ms <= last.ms) {
+    if (d.ms < last.ms - 5000) {
+      // ms giảm mạnh = ESP32 vừa khởi động lại -> dữ liệu cũ không còn cùng trục thời gian
+      records = [];
+      redrawChart();
+    } else {
+      return;
+    }
+  }
+  // Đồ thị luôn vẽ t_obj THẬT, kể cả khi đang HOLD
+  const r = { ms: d.ms, t_obj: d.t_obj, t_amb: d.t_amb, wall: Date.now() };
+  records.push(r);
+  if (records.length > MAX_RECORDS) records.shift();
+  appendPoint(r);
+}
+
+// --------------------------- WebSocket ---------------------------
+function connect() {
+  setStatus("Đang kết nối…");
+  // location.host = địa chỉ IP (hoặc tên) mà trình duyệt đang dùng để mở trang này,
+  // nên trang chạy được cả ở chế độ STA lẫn AP mà không phải sửa code.
+  ws = new WebSocket("ws://" + location.host + "/ws");
+  ws.onopen = () => setStatus("Đã kết nối – cập nhật mỗi 0.5 s", "ok");
+  ws.onmessage = (ev) => {
+    try { onSample(JSON.parse(ev.data)); } catch (e) { console.warn("JSON lỗi:", ev.data); }
+  };
+  ws.onclose = () => {
+    setStatus("Mất kết nối – thử lại sau " + RECONNECT_MS / 1000 + " s", "bad");
+    setTimeout(connect, RECONNECT_MS);
+  };
+  ws.onerror = () => ws.close();   // để onclose lo việc kết nối lại (chỉ một chỗ xử lý)
+}
+
+function sendCmd(cmd) {
+  if (ws && ws.readyState === WebSocket.OPEN) ws.send(cmd);
+}
+
+// ------------------------------ Nút bấm ------------------------------
+$("btnPause").onclick = () => {
+  paused = !paused;
+  $("btnPause").textContent = paused ? "Tiếp tục" : "Tạm dừng";
+  if (!paused) redrawChart();   // bù lại các điểm đã nhận trong lúc tạm dừng
+};
+
+$("btnClear").onclick = () => {
+  records = [];
+  redrawChart();
+};
+
+$("btnReset").onclick = () => sendCmd("reset_minmax");
+
+// Xuất CSV ngay trên trình duyệt: ghép chuỗi -> Blob -> link tải tạm thời.
+// ESP32 không phải làm gì thêm.
+$("btnCsv").onclick = () => {
+  const lines = ["time_local,uptime_s,t_obj_C,t_amb_C"];
+  for (const r of records) {
+    const t = new Date(r.wall);
+    const local = t.toLocaleDateString("sv-SE") + " " + t.toLocaleTimeString("sv-SE");
+    lines.push([local, (r.ms / 1000).toFixed(1), r.t_obj.toFixed(2), r.t_amb.toFixed(2)].join(","));
+  }
+  const blob = new Blob([lines.join("\r\n")], { type: "text/csv" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  // Định dạng "sv-SE" cho ra dạng 2026-12-06 14:42:50 theo GIỜ ĐỊA PHƯƠNG (toISOString là giờ UTC)
+  const stamp = new Date().toLocaleString("sv-SE").replace(/[: ]/g, "-");
+  a.download = "nhiet-do-" + stamp + ".csv";
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+};
+
+connect();
 </script>
 </body>
 </html>

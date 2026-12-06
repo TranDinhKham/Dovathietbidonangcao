@@ -6,11 +6,14 @@
  * Vì sao nhúng thay vì dùng SPIFFS/LittleFS: chỉ cần nạp 1 file firmware, không phải
  * nạp thêm ảnh hệ thống file, và không thể có chuyện firmware và trang web lệch phiên bản.
  */
+#include <stdio.h>
 #include <string.h>
 #include "esp_http_server.h"
+#include "esp_timer.h"
 #include "esp_log.h"
 
 #include "web_server.h"
+#include "app_state.h"
 
 static const char *TAG = "web";
 
@@ -22,6 +25,11 @@ extern const uint8_t chart_gz_start[] asm("_binary_chart_umd_min_js_gz_start");
 extern const uint8_t chart_gz_end[]   asm("_binary_chart_umd_min_js_gz_end");
 
 static httpd_handle_t s_server = NULL;
+
+/* Chu kỳ đẩy dữ liệu qua WebSocket */
+#define WS_PUSH_PERIOD_MS   500
+/* Số kết nối tối đa của server; cũng là cỡ mảng khi lấy danh sách client */
+#define MAX_SOCKETS         7
 
 /* GET / : trả trang chính */
 static esp_err_t index_get(httpd_req_t *req)
@@ -54,12 +62,109 @@ static esp_err_t favicon_get(httpd_req_t *req)
     return httpd_resp_send(req, NULL, 0);
 }
 
+/* ======================== WebSocket ========================
+ *
+ * Vì sao dùng WebSocket thay vì cho trang web hỏi (polling) GET /api mỗi 500 ms:
+ *  - một kết nối TCP mở sẵn, server chủ động đẩy dữ liệu -> không tốn bắt tay HTTP
+ *    và header lặp lại mỗi lần, độ trễ thấp;
+ *  - hai chiều: trang web gửi lệnh ngược lại (ví dụ reset Min/Max) trên cùng kết nối.
+ */
+
+/* Handler của /ws. Được gọi 1 lần với method GET (lúc bắt tay xong) và sau đó
+ * mỗi khi client gửi một frame lên. */
+static esp_err_t ws_handler(httpd_req_t *req)
+{
+    if (req->method == HTTP_GET) {
+        ESP_LOGI(TAG, "Client WebSocket moi, fd=%d", httpd_req_to_sockfd(req));
+        return ESP_OK;
+    }
+
+    /* Gọi lần 1 với max_len = 0 chỉ để biết độ dài và loại frame; lệnh hợp lệ rất ngắn
+     * nên đọc vào mảng 65 byte trên stack, khỏi cấp phát động (malloc) */
+    httpd_ws_frame_t frame = { 0 };
+    esp_err_t err = httpd_ws_recv_frame(req, &frame, 0);
+    if (err != ESP_OK) {
+        return err;
+    }
+    if (frame.type != HTTPD_WS_TYPE_TEXT || frame.len == 0 || frame.len > 64) {
+        return ESP_OK;  /* chỉ nhận lệnh dạng chữ, ngắn; bỏ qua mọi thứ khác */
+    }
+    char cmd[65] = { 0 };
+    frame.payload = (uint8_t *)cmd;
+    err = httpd_ws_recv_frame(req, &frame, frame.len);
+    if (err != ESP_OK) {
+        return err;
+    }
+    ESP_LOGI(TAG, "Lenh tu web: %s", cmd);
+    return ESP_OK;
+}
+
+/* Tạo chuỗi JSON từ trạng thái hiện tại. Viết tay bằng snprintf thay vì dùng thư viện
+ * cJSON: cấu trúc cố định, ngắn, không cần cấp phát động. */
+static int build_json(char *buf, size_t len)
+{
+    app_snapshot_t st;
+    app_state_get(&st);
+    return snprintf(buf, len,
+                    "{\"t_obj\":%.2f,\"t_amb\":%.2f,\"ms\":%lld,\"hold\":false,\"valid\":%s}",
+                    st.t_obj, st.t_amb, (long long)st.ms, st.valid ? "true" : "false");
+}
+
+/*
+ * Hàm này chạy BÊN TRONG task của HTTP server (được xếp hàng bằng httpd_queue_work).
+ * Vì sao không gửi thẳng từ timer: httpd_ws_send_frame_async không an toàn khi gọi
+ * từ task khác trong lúc server đang tự xử lý socket đó. Đưa việc gửi vào chính task
+ * server thì mọi thao tác trên socket diễn ra tuần tự, không cần khoá thêm.
+ */
+static void ws_broadcast_work(void *arg)
+{
+    char json[160];
+    int n = build_json(json, sizeof(json));
+    if (n <= 0 || n >= (int)sizeof(json)) {
+        return;
+    }
+
+    httpd_ws_frame_t frame = {
+        .type = HTTPD_WS_TYPE_TEXT,
+        .payload = (uint8_t *)json,
+        .len = (size_t)n,
+        .final = true,
+    };
+
+    size_t count = MAX_SOCKETS;
+    int fds[MAX_SOCKETS];
+    if (httpd_get_client_list(s_server, &count, fds) != ESP_OK) {
+        return;
+    }
+    for (size_t i = 0; i < count; i++) {
+        /* Danh sách gồm cả kết nối HTTP thường (đang tải trang); chỉ gửi cho WebSocket */
+        if (httpd_ws_get_fd_info(s_server, fds[i]) != HTTPD_WS_CLIENT_WEBSOCKET) {
+            continue;
+        }
+        if (httpd_ws_send_frame_async(s_server, fds[i], &frame) != ESP_OK) {
+            /* Client đã mất (tắt WiFi điện thoại, đóng tab...) -> đóng phiên để giải phóng socket */
+            ESP_LOGW(TAG, "Gui WS loi fd=%d -> dong ket noi", fds[i]);
+            httpd_sess_trigger_close(s_server, fds[i]);
+        }
+    }
+}
+
+/* esp_timer gọi mỗi 500 ms: chỉ xếp hàng công việc rồi trả về ngay (callback timer
+ * phải ngắn vì mọi esp_timer dùng chung một task). */
+static void ws_push_timer_cb(void *arg)
+{
+    if (s_server != NULL) {
+        httpd_queue_work(s_server, ws_broadcast_work, NULL);
+    }
+}
+
 void web_server_start(void)
 {
     httpd_config_t cfg = HTTPD_DEFAULT_CONFIG();
     /* Khi hết chỗ cho kết nối mới (mặc định tối đa 7 socket) thì đóng kết nối cũ
      * ít dùng nhất, tránh điện thoại mở nhiều tab làm server từ chối kết nối mới. */
     cfg.lru_purge_enable = true;
+    cfg.max_open_sockets = MAX_SOCKETS;
 
     esp_err_t err = httpd_start(&s_server, &cfg);
     if (err != ESP_OK) {
@@ -71,9 +176,16 @@ void web_server_start(void)
         { .uri = "/",                  .method = HTTP_GET, .handler = index_get },
         { .uri = "/chart.umd.min.js",  .method = HTTP_GET, .handler = chart_get },
         { .uri = "/favicon.ico",       .method = HTTP_GET, .handler = favicon_get },
+        { .uri = "/ws",                .method = HTTP_GET, .handler = ws_handler,
+          .is_websocket = true },
     };
     for (size_t i = 0; i < sizeof(uris) / sizeof(uris[0]); i++) {
         httpd_register_uri_handler(s_server, &uris[i]);
     }
     ESP_LOGI(TAG, "HTTP server da chay o cong %d", cfg.server_port);
+
+    const esp_timer_create_args_t targs = { .callback = ws_push_timer_cb, .name = "ws_push" };
+    esp_timer_handle_t timer;
+    ESP_ERROR_CHECK(esp_timer_create(&targs, &timer));
+    ESP_ERROR_CHECK(esp_timer_start_periodic(timer, WS_PUSH_PERIOD_MS * 1000));
 }
