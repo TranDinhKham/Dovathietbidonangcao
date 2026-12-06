@@ -1,0 +1,5 @@
+(version 1)
+# Chan tin hieu Micro-USB buoc 0.65 mm: khe giua 2 pad chi ~0.25 mm.
+(rule "J1 buoc chan nho"
+  (condition "A.memberOfFootprint('J1') || B.memberOfFootprint('J1')")
+  (constraint clearance (min 0.2mm)))
