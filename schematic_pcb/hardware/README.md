@@ -313,12 +313,16 @@ thì xung quanh anten **không được có kim loại**:
 
 ## Bước 2: PCB một mặt (tự gia công)
 
-Script: `scripts/place_pcb.py`. Script chỉ đặt linh kiện và thiết lập board,
-**không đi dây**. **Đóng file `.kicad_pcb` trong KiCad trước khi chạy**, vì script
-ghi đè file.
+Hai script, chạy theo thứ tự. **Đóng KiCad trước khi chạy**, vì script ghi đè file `.kicad_pcb`.
+
+| Script | Làm gì |
+|---|---|
+| `scripts/place_pcb.py` | Đặt linh kiện, viền mạch, vùng cấm anten, đổ đồng GND, luật thiết kế. Không đụng tới dây, nên sau khi chạy lại **phải chạy lại cả `route_pcb.py`**. |
+| `scripts/route_pcb.py` | Tự đi dây (khoảng 3–20 phút). Chạy lại thì xoá dây cũ rồi đi lại từ đầu. |
 
 ```
 "D:\KiCad\bin\python.exe" scripts\place_pcb.py
+"D:\KiCad\bin\python.exe" scripts\route_pcb.py
 "D:\KiCad\bin\kicad-cli.exe" pcb drc --severity-all do_nhiet.kicad_pcb
 ```
 
@@ -408,51 +412,79 @@ Toạ độ tính từ góc trên-trái, đơn vị mm.
 > Nếu không đúng thì thứ tự chân trên module khác với giả định. Cần sửa schematic
 > rồi chạy lại F8 và script.
 
-### Kế hoạch đi dây một mặt (dự kiến chỉ 2 khuy)
+### Đi dây: `scripts/route_pcb.py` (kết quả: 2 dây câu)
 
-Vị trí linh kiện đã được chọn theo kế hoạch dưới đây. Đi theo thứ tự này thì các
-đường không phải cắt nhau.
+**Thuật toán (để trả lời vấn đáp):**
+- Chia mạch thành **lưới ô vuông 0,25 mm**. Mỗi đường dây là một chuỗi ô liền nhau.
+- **A\*** tìm đường rẻ nhất từ một chân tới chân kế tiếp.
+  - Mỗi bước được cộng thêm "ước lượng khoảng cách còn lại", nên thuật toán nhắm thẳng tới đích.
+  - Rẽ 45° bị phạt nhẹ, rẽ 90° bị phạt nặng hơn, cấm rẽ gắt hơn 90°.
+- **Net nhiều chân** (3V3 có 19 chân): nối dần từng chân vào "cây" đã đi. Chân mới
+  được nối vào điểm gần nhất của cây.
+- **PathFinder (thương lượng tắc nghẽn):**
+  - Vòng 1: cho phép các net đè lên nhau nhưng bị phạt.
+  - Các vòng sau: chỗ nào bị tranh chấp thì tăng tiền phạt. Net nào có đường khác rẻ hơn sẽ tự né ra.
+  - Lặp tới khi không còn chỗ đè. Mạch này cần 10 vòng.
+- **Khoảng cách an toàn:**
+  - Mỗi ô chỉ được dùng nếu cách đồng của net khác ≥ 0,4 mm, cách mép mạch ≥ 0,5 mm,
+    và nằm ngoài vùng cấm anten.
+  - Cộng thêm 0,1 mm bù sai số do làm tròn về lưới.
+- **Khuy rất "đắt":** 1 khuy tính bằng đi vòng 20 mm, dây câu đắt gấp 3 lần đồng mặt dưới.
+  Nên thuật toán chỉ dùng khuy khi không còn đường vòng nào.
+- **GND cũng được đi dây (0,5 mm)**, rồi mới đổ đồng GND phủ lên. Lần đầu chỉ đổ đồng
+  thì các đường tín hiệu khép kín đã nhốt 5 chân GND thành các mảng riêng. Đi dây GND
+  bắt thuật toán chừa đường cho GND.
+- **Vẽ tay** (toạ độ cố định trong script) ở 3 net cạnh Micro-USB (chân bước 0,65 mm, lưới 0,25 mm không đủ mịn):
+  - **USB D+/D-:** dài 18,7 / 18,3 mm, không khuy, cách nhau 1,0 mm.
+  - **+5V:** đi thẳng xuống theo x = 6, qua C1 vào U2.
+  - Vùng `USB_FANOUT` + luật `USB toe chan` trong `do_nhiet.kicad_dru` cho phép khe 0,2 mm
+    ngay chỗ 3 đường tách ra khỏi chân J1.
+- Vỏ kim loại J1 nối **đặc** vào đồng GND (không thermal), cho chắc về cơ khí.
 
-1. **USB:**
-   - D+/D- đi thẳng từ chân IO19/IO18 sang J1: song song, ngắn, dài bằng nhau,
-     **không dùng khuy**.
-   - Mạch một mặt không có mặt GND bên dưới, nên để đồng GND bám hai bên cặp dây.
-2. **+5V:** từ chân VBUS (chân dưới cùng của J1) ra phải một chút, rồi đi thẳng xuống theo
-   x = 6: qua C1 (+), vào chân IN của U2.
-3. **Đường 3V3 chính (TRUNK), rộng 0,8 mm:**
-   - Từ chân OUT của U2 chạy ngang sang phải ở y ≈ 30,5: qua C2 (+), C3.
-   - Tới x ≈ 37,5 thì rẽ lên, **chui dưới bụng module** (giữa pad đáy và cột chân phải),
-     vào chân 1 từ phía trong.
-   - J6 chân 4 và R7 (đầu bên phải) nối vào trunk.
-   - Sau khi ăn mòn, **dán băng keo Kapton hoặc quét sơn cách điện** lên các đường dưới
-     bụng module trước khi hàn module.
-4. **IO2:** từ chân 16 vào trong bụng module, chạy xuống theo x ≈ 24,5, ra tới R7.
-5. **UART và LED WiFi:** TXD, RXD ra trái rồi xuống J6 chân 2, 3. IO10 xuống R8 → D2.
-6. **Đường 3V3 phụ (RAIL) bên phải:**
-   - Từ chân 1 ra phải theo y = 7,1: rẽ lên C5, qua C4 (+).
-   - Rồi đi xuống theo x ≈ 53: tới R5, R6, rồi R4.
-7. **Tín hiệu bên phải:**
-   - Từ chân 2–8 ra phải rồi bẻ xuống. Thứ tự các đường từ trong ra ngoài:
-     IO9, IO8, MODE, HOLD, SCL, SDA, EN. Tất cả lọt giữa 2 chân của R5, R6.
-   - IO9 → R5 → SW2 (BOOT). IO8 → R6. EN → R4 → C6 → SW1 (RESET).
-   - MODE → SW4. HOLD đi xuống, **lọt giữa 2 hàng chân của SW4** sang trái, tới SW3.
-8. **I2C:**
-   - SCL, SDA tiếp tục xuống, rẽ trái, **xuyên qua J5**: vào chân 3, 4 từ bên phải, ra từ bên trái.
-   - SCL vào J4 chân 3 từ phía dưới.
-   - SDA đi dưới SCL, vào J4 chân 4 từ phía dưới. Một nhánh SDA rẽ xuống J3 chân 4.
-   - Từ J4 chân 3, SCL vòng lên trên, sang trái quanh đầu J4. Sau đó đi xuống qua
-     R2 (x ≈ 23,8), rồi sang phải vào J3 chân 3 từ phía trên.
-9. **3V3 cho phía dưới:**
-   - Từ trunk rẽ xuống theo x = 20: qua R3, C7, rồi sang phải vào J3 chân 1.
-   - Ở y ≈ 48,5 rẽ ngang sang phải: R2, J4 chân 2, C8, J5 chân 1, R1.
-10. **GND và khuy:** mặt đồng GND bị các đường trên chia ra. Dự kiến còn 2 mảng
-    bị cô lập, mỗi mảng nối bằng **1 khuy + dây câu**:
-    - **Mảng A:** vùng bị bao bởi cặp USB, VBUS, trunk và đường chui. Mảng này chứa
-      pad đáy module, J6 chân 1, D2. Đặt khuy câu qua trunk hoặc qua VBUS.
-    - **Mảng D:** vùng giữa trunk, đường x = 20, nhánh y = 48,5 và đường SCL. Mảng này chứa
-      chân 9 module, SW2, SW3, SW4, J4 chân 1, J5 chân 2, C8. Đặt khuy câu qua đường x = 20.
-    - Thực tế, pad đáy và chân 9 đã thông nhau bên trong module, nhưng vẫn nên câu dây
-      cho đường hồi GND ngắn và để DRC sạch.
+**DRC sau khi đi dây:**
+- 0 lỗi khoảng cách, 0 chân chưa nối.
+- Còn 4 cảnh báo silkscreen chạm mép, do U1 và J1 nằm sát mép như yêu cầu.
+- Còn 1 cảnh báo footprint U1 khác thư viện, do đã sửa lỗ pad đáy (cố ý).
+
+**2 dây câu (đều là GND, 4 khuy):**
+
+| Dây | Khuy (x, y) mm | Vắt qua | Nối |
+|---|---|---|---|
+| 1 | (4, 23) ↔ (8, 23) | đường +5V (x = 6) | GND quanh C1/J1 với GND của J6 |
+| 2 | (17, 43) ↔ (21, 43) | đường 3V3 (x ≈ 19,5) | GND bên trái (U2, D1, C7) với GND khu nút SW3 |
+
+Hàn dây ở **mặt trên** (mặt linh kiện): luồn sợi dây đồng qua 2 khuy, hàn ở mặt dưới.
+
+**Đường chạy dưới bụng module U1** (mặt dưới):
+- 3V3 dọc x ≈ 37.
+- GND từ pad đáy xuống D2.
+- IO2 dọc x ≈ 25.
+
+Sau khi ăn mòn, **dán Kapton hoặc quét sơn cách điện** lên vùng này trước khi hàn module.
+
+### File gia công: `gerber.zip`
+
+| File | Dùng làm gì |
+|---|---|
+| `in_ui_mat_dong_B.Cu.pdf` | **In để ủi / phơi.** Đen trắng, tỉ lệ 1:1, có chấm tâm lỗ khoan. In **không lật** (xem dưới). |
+| `ban_do_day_cau_mat_tren.pdf` | Bản đồ mặt trên: silkscreen + 2 dây câu (F.Cu). Để cắm linh kiện và câu dây. |
+| `do_nhiet.drl`, `do_nhiet-drl_map.pdf` | File khoan và sơ đồ lỗ: mũi 0,6 / 0,8 / 0,85 / 0,9 / 1,0 / 1,1 / 1,2 / 3,2 mm. |
+| `*-B_Cu.gbl`, `*-F_Cu.gtl`, mask, silk, `*-Edge_Cuts.gm1` | Gerber chuẩn, nếu sau này đặt xưởng làm. **F.Cu chỉ là bản đồ dây câu**: nếu đặt xưởng làm mạch 2 lớp thì dây câu thành đường đồng thật. |
+
+**Vì sao in mặt dưới KHÔNG lật?**
+- PDF vẽ mặt đồng như khi **nhìn xuyên từ trên xuống**.
+- Úp giấy lên mặt đồng thì hình bị lật một lần. Lật mạch lại để nhìn mặt đồng từ dưới lên thì lật thêm lần nữa.
+- Hai lần lật triệt tiêu nhau, nên hình in ra là đúng.
+- **Kiểm tra:** trên bản in, cổng USB phải ở **bên trái** khi đặt anten lên trên.
+  Đó là đúng hướng nhìn từ mặt linh kiện.
+
+Xuất lại sau khi sửa mạch:
+```
+"D:\KiCadin\kicad-cli.exe" pcb export gerbers -l B.Cu,F.Cu,B.Mask,F.Mask,B.Silkscreen,F.Silkscreen,Edge.Cuts -o gerber\ do_nhiet.kicad_pcb
+"D:\KiCadin\kicad-cli.exe" pcb export drill --generate-map --map-format pdf -o gerber\ do_nhiet.kicad_pcb
+"D:\KiCadin\kicad-cli.exe" pcb export pdf -l B.Cu,Edge.Cuts --black-and-white --exclude-refdes --exclude-value --drill-shape-opt 1 -o gerber\in_ui_mat_dong_B.Cu.pdf do_nhiet.kicad_pcb
+```
+rồi nén thư mục `gerber\` thành `gerber.zip`.
 
 ---
 

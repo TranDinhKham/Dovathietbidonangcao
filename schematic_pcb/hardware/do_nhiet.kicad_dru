@@ -3,3 +3,7 @@
 (rule "J1 buoc chan nho"
   (condition "A.memberOfFootprint('J1') || B.memberOfFootprint('J1')")
   (constraint clearance (min 0.2mm)))
+# Vung toe chan Micro-USB (rule area USB_FANOUT): D+/D-/+5V ra khoi chan buoc 0.65 mm
+(rule "USB toe chan"
+  (condition "A.intersectsArea('USB_FANOUT') && B.intersectsArea('USB_FANOUT')")
+  (constraint clearance (min 0.2mm)))

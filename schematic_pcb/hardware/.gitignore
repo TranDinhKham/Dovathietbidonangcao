@@ -6,3 +6,4 @@ _autosave-*
 ~*.kicad_*
 fp-info-cache
 __pycache__/
+gerber/

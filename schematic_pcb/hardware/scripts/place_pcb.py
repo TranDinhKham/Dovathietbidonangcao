@@ -319,6 +319,10 @@ with open(os.path.join(HW, "do_nhiet.kicad_dru"), "w", encoding="utf-8", newline
             '# Chan tin hieu Micro-USB buoc 0.65 mm: khe giua 2 pad chi ~0.25 mm.\n'
             '(rule "J1 buoc chan nho"\n'
             '  (condition "A.memberOfFootprint(\'J1\') || B.memberOfFootprint(\'J1\')")\n'
+            '  (constraint clearance (min 0.2mm)))\n'
+            '# Vung toe chan Micro-USB (rule area USB_FANOUT, do route_pcb.py tao): D+/D-/+5V ra khoi chan buoc 0.65 mm\n'
+            '(rule "USB toe chan"\n'
+            '  (condition "A.intersectsArea(\'USB_FANOUT\') && B.intersectsArea(\'USB_FANOUT\')")\n'
             '  (constraint clearance (min 0.2mm)))\n')
 
 # ------------------------------------------------------------ chu tren lop silkscreen mat tren
@@ -341,7 +345,7 @@ TEXTS = [
     ("OLED: mat chu ^", 31.0, 49.6, 0.8),
     ("RESET", 57.25, 41.8, 0.8),
     ("BOOT", 31.6, 34.75, 0.8),
-    ("HOLD", 18.6, 43.25, 0.8),
+    ("HOLD", 18.6, 39.3, 0.8),
     ("MODE", 47.4, 43.25, 0.8),
     ("USB", 3.5, 8.0, 0.8),
     ("UART:G TX RX 3V3", 15.5, 19.8, 0.8),
