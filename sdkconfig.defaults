@@ -1,0 +1,12 @@
+# sdkconfig.defaults - Cau hinh mac dinh cua project, duoc ap dung khi sdkconfig
+# chua ton tai (xoa sdkconfig.nodemcu-32s de ap dung lai).
+
+# Bat WebSocket trong esp_http_server (mac dinh tat de tiet kiem flash)
+CONFIG_HTTPD_WS_SUPPORT=y
+
+# NodeMCU-32S co flash 4 MB. Phan vung "single app large" cho app 1.5 MB thay vi 1 MB:
+# firmware co WiFi + web server + Chart.js da sat 90% cua 1 MB.
+# (PlatformIO lay bang phan vung tu board_build.partitions trong platformio.ini;
+#  dong duoi giu cho sdkconfig khop voi bang phan vung that.)
+CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
+CONFIG_PARTITION_TABLE_SINGLE_APP_LARGE=y

@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<!-- viewport: bắt điện thoại hiển thị đúng bề rộng màn hình thay vì thu nhỏ trang máy tính -->
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Đo nhiệt độ không tiếp xúc</title>
+<style>
+  :root {
+    --bg: #f3f5f8; --card: #ffffff; --text: #1d2530; --muted: #6b7684; --line: #e3e7ed;
+    --obj: #e4572e; --amb: #2e86de; --ok: #22a06b; --warn: #d9822b; --bad: #d64545;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 15px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  main { max-width: 960px; margin: 0 auto; padding: 16px; }
+  header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
+  h1 { font-size: 20px; margin: 0; }
+  .status { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); }
+  .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--warn); }
+  .dot.ok { background: var(--ok); } .dot.bad { background: var(--bad); }
+
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 12px; }
+  .label { font-size: 13px; color: var(--muted); display: flex; align-items: center; gap: 8px; }
+  .swatch { width: 10px; height: 10px; border-radius: 2px; }
+  /* tabular-nums: mọi chữ số rộng bằng nhau -> con số không "nhảy" khi giá trị đổi */
+  .value { font-size: 44px; font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1.1; margin-top: 4px; }
+  .value small { font-size: 20px; font-weight: 500; color: var(--muted); margin-left: 2px; }
+  .badge { display: none; font-size: 11px; font-weight: 700; letter-spacing: .5px; padding: 2px 6px; border-radius: 4px; background: var(--text); color: #fff; }
+  .badge.on { display: inline-block; }
+
+  .minmax { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-bottom: 12px; }
+  .minmax .card { padding: 8px 14px; }
+  .minmax .num { font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; }
+
+  .chart-box { position: relative; height: 320px; }
+  .controls { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+  button {
+    font: inherit; padding: 10px 16px; border-radius: 8px; border: 1px solid var(--line);
+    background: var(--card); color: var(--text); cursor: pointer; min-height: 44px; /* vùng chạm đủ lớn cho ngón tay */
+  }
+  button:active { background: var(--line); }
+  button.primary { background: var(--text); color: #fff; border-color: var(--text); }
+  footer { margin-top: 16px; font-size: 12px; color: var(--muted); text-align: center; }
+
+  /* Màn hình hẹp (điện thoại dọc): xếp ô số thành 1 cột, đồ thị thấp lại */
+  @media (max-width: 520px) {
+    .grid { grid-template-columns: 1fr; }
+    .value { font-size: 38px; }
+    .chart-box { height: 240px; }
+    .controls button { flex: 1 1 auto; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Đo nhiệt độ không tiếp xúc</h1>
+    <span class="status"><span id="dot" class="dot"></span><span id="status">Đang tải…</span></span>
+  </header>
+
+  <section class="grid">
+    <div class="card">
+      <div class="label"><span class="swatch" style="background:var(--obj)"></span>Nhiệt độ vật
+        <span id="holdBadge" class="badge">HOLD</span></div>
+      <div class="value"><span id="tObj">--.--</span><small>°C</small></div>
+    </div>
+    <div class="card">
+      <div class="label"><span class="swatch" style="background:var(--amb)"></span>Nhiệt độ môi trường</div>
+      <div class="value"><span id="tAmb">--.--</span><small>°C</small></div>
+    </div>
+  </section>
+
+  <section class="minmax">
+    <div class="card"><span class="label">Min (vật)</span><span id="tMin" class="num">--.--</span> °C</div>
+    <div class="card"><span class="label">Max (vật)</span><span id="tMax" class="num">--.--</span> °C</div>
+    <button id="btnReset">Reset Min/Max</button>
+  </section>
+
+  <section class="card">
+    <div class="chart-box"><canvas id="chart"></canvas></div>
+    <div class="controls">
+      <button id="btnPause" class="primary">Tạm dừng</button>
+      <button id="btnClear">Xoá đồ thị</button>
+      <button id="btnCsv">Xuất CSV</button>
+    </div>
+  </section>
+
+  <footer>ESP32 + MLX90614 · Chart.js chạy offline từ firmware</footer>
+</main>
+
+<!-- Chart.js được phục vụ từ chính ESP32 (không dùng CDN) để chạy được ở chế độ AP không có Internet -->
+<script src="/chart.umd.min.js"></script>
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+
+function setStatus(text, cls) {
+  $("status").textContent = text;
+  $("dot").className = "dot" + (cls ? " " + cls : "");
+}
+
+if (typeof Chart === "undefined") {
+  setStatus("Không tải được Chart.js", "bad");
+} else {
+  setStatus("Trang tĩnh – Chart.js v" + Chart.version + " đã tải (chưa có WebSocket)", "ok");
+}
+</script>
+</body>
+</html>

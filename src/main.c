@@ -19,6 +19,7 @@
 #include "ssd1306.h"
 #include "app_state.h"
 #include "wifi.h"
+#include "web_server.h"
 
 static const char *TAG = "main";
 
@@ -228,4 +229,5 @@ void app_main(void)
     /* WiFi khởi động SAU khi tạo task để trong lúc chờ kết nối (tới 10 s)
      * màn hình và cảm biến vẫn hoạt động bình thường. */
     wifi_start();
+    web_server_start();
 }
