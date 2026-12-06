@@ -122,8 +122,15 @@ static int build_json(char *buf, size_t len)
     } else {
         snprintf(minmax_part, sizeof(minmax_part), "\"t_min\":null,\"t_max\":null");
     }
+    /* Chế độ giả lập: thêm "sim":true để trang web ghi rõ số liệu là GIẢ */
+#ifdef SIMULATE_SENSOR
+#define JSON_SIM_FIELD ",\"sim\":true"
+#else
+#define JSON_SIM_FIELD ""
+#endif
     return snprintf(buf, len,
-                    "{\"t_obj\":%.2f,\"t_amb\":%.2f,\"ms\":%lld,\"hold\":%s%s,%s,\"valid\":%s}",
+                    "{\"t_obj\":%.2f,\"t_amb\":%.2f,\"ms\":%lld,\"hold\":%s%s,%s,\"valid\":%s"
+                    JSON_SIM_FIELD "}",
                     st.t_obj, st.t_amb, (long long)st.ms, st.hold ? "true" : "false",
                     hold_part, minmax_part, st.valid ? "true" : "false");
 }

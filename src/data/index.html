@@ -180,6 +180,9 @@ function onSample(d) {
   $("tObj").textContent = d.valid === false ? "Lỗi" : fmt(held ? d.t_hold : d.t_obj);
   $("tAmb").textContent = d.valid === false ? "Lỗi" : fmt(d.t_amb);
   $("holdBadge").classList.toggle("on", held);
+  // Firmware build với SIMULATE_SENSOR gửi kèm "sim":true -> ghi rõ để không nhầm với số đo thật
+  $("status").textContent = d.sim ? "Đã kết nối – DỮ LIỆU GIẢ LẬP (SIMULATE_SENSOR)"
+                                  : "Đã kết nối – cập nhật mỗi 0.5 s";
 
   if ("t_min" in d) {
     $("minmaxBox").hidden = false;

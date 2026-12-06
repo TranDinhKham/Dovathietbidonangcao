@@ -56,6 +56,73 @@ static void i2c_bus_init(void)
     ESP_LOGI(TAG, "Bus I2C: SDA=%d SCL=%d, %d Hz", PIN_I2C_SDA, PIN_I2C_SCL, I2C_FREQ_HZ);
 }
 
+/* Kết quả một lần đọc cảm biến */
+typedef enum {
+    SENSOR_OK,          /* có mẫu tốt */
+    SENSOR_ERROR,       /* đọc lỗi (I2C/PEC/cờ lỗi) -> bỏ mẫu */
+    SENSOR_NOT_READY,   /* chưa khởi tạo được cảm biến, chưa có gì để báo */
+} sensor_result_t;
+
+#ifdef SIMULATE_SENSOR
+/*
+ * CHẾ ĐỘ GIẢ LẬP (bật bằng build_flags = -DSIMULATE_SENSOR trong platformio.ini).
+ * Không đụng tới I2C/MLX90614; sinh số liệu giả để thử web, WebSocket, đồ thị,
+ * HOLD, Min/Max, lịch sử khi chưa có mạch. Dữ liệu giả đi qua ĐÚNG đường của dữ liệu
+ * thật (app_state_push_sample) nên mọi phần phía sau chạy y hệt.
+ *  - Nhiệt độ vật: 35 °C ± 4 °C theo sóng sin chu kỳ 60 s (nằm trong 30..40 °C),
+ *    cộng nhiễu ±0.15 °C cho giống cảm biến thật.
+ *  - Nhiệt độ môi trường: ~28 °C, thay đổi rất chậm.
+ * Vì sao là #ifdef (lúc biên dịch) chứ không phải biến lúc chạy: bản firmware thật
+ * hoàn toàn không chứa code giả lập, không thể vô tình bật nhầm khi bảo vệ đồ án.
+ */
+#include <math.h>
+#include "esp_random.h"
+
+/* Nhiễu ngẫu nhiên đều trong [-amp, +amp] (esp_random dùng bộ sinh số ngẫu nhiên phần cứng) */
+static float noise(float amp)
+{
+    return ((float)(esp_random() % 2001) / 1000.0f - 1.0f) * amp;
+}
+
+static sensor_result_t sensor_read(float *t_obj, float *t_amb)
+{
+    const float two_pi = 6.2831853f;
+    float t = (float)(esp_timer_get_time() / 1000) / 1000.0f;   /* giây kể từ khởi động */
+    *t_obj = 35.0f + 4.0f * sinf(two_pi * t / 60.0f) + noise(0.15f);
+    *t_amb = 28.0f + 0.3f * sinf(two_pi * t / 300.0f) + noise(0.03f);
+    return SENSOR_OK;
+}
+
+#else
+/* CHẾ ĐỘ THẬT: đọc MLX90614 qua bus I2C dùng chung (phải cầm mutex bus) */
+static sensor_result_t sensor_read(float *t_obj, float *t_amb)
+{
+    static bool sensor_ok = false;
+
+    xSemaphoreTake(s_i2c_mutex, portMAX_DELAY);
+    if (!sensor_ok) {
+        /* Nếu lúc khởi động cảm biến chưa cắm/lỏng dây thì thử lại,
+         * nhưng chỉ khoảng 2 giây một lần để không spam log. */
+        static int retry = 0;
+        if (retry-- <= 0) {
+            sensor_ok = (mlx90614_init(s_i2c_bus, MLX90614_I2C_ADDR, I2C_FREQ_HZ) == MLX90614_OK);
+            retry = 2000 / SENSOR_PERIOD_MS;
+        }
+        xSemaphoreGive(s_i2c_mutex);
+        return SENSOR_NOT_READY;
+    }
+    mlx90614_err_t e1 = mlx90614_read_object(t_obj);
+    mlx90614_err_t e2 = mlx90614_read_ambient(t_amb);
+    xSemaphoreGive(s_i2c_mutex);    /* trả bus ngay sau khi đọc xong, không giữ lâu */
+
+    if (e1 != MLX90614_OK || e2 != MLX90614_OK) {
+        ESP_LOGE(TAG, "Doc loi: obj=%s amb=%s -> bo mau", mlx90614_err_str(e1), mlx90614_err_str(e2));
+        return SENSOR_ERROR;
+    }
+    return SENSOR_OK;
+}
+#endif
+
 /*
  * Task đọc cảm biến, chu kỳ 250 ms.
  * Dùng xTaskDelayUntil (chứ không phải vTaskDelay) để chu kỳ được giữ cố định
@@ -63,47 +130,31 @@ static void i2c_bus_init(void)
  */
 static void sensor_task(void *arg)
 {
-    bool sensor_ok = false;
+#ifdef SIMULATE_SENSOR
+    ESP_LOGW(TAG, "*** CHE DO GIA LAP CAM BIEN: khong doc MLX90614, so lieu la GIA ***");
+#endif
     TickType_t last_wake = xTaskGetTickCount();
+    int log_div = 0;
 
     while (1) {
         xTaskDelayUntil(&last_wake, pdMS_TO_TICKS(SENSOR_PERIOD_MS));
 
         float t_obj = 0, t_amb = 0;
-        mlx90614_err_t e1, e2;
+        sensor_result_t r = sensor_read(&t_obj, &t_amb);
 
-        xSemaphoreTake(s_i2c_mutex, portMAX_DELAY);
-        if (!sensor_ok) {
-            /* Nếu lúc khởi động cảm biến chưa cắm/lỏng dây thì thử lại,
-             * nhưng chỉ khoảng 2 giây một lần để không spam log. */
-            static int retry = 0;
-            if (retry-- <= 0) {
-                sensor_ok = (mlx90614_init(s_i2c_bus, MLX90614_I2C_ADDR, I2C_FREQ_HZ) == MLX90614_OK);
-                retry = 2000 / SENSOR_PERIOD_MS;
-            }
-            xSemaphoreGive(s_i2c_mutex);
-            continue;
-        }
-        e1 = mlx90614_read_object(&t_obj);
-        e2 = mlx90614_read_ambient(&t_amb);
-        xSemaphoreGive(s_i2c_mutex);    /* trả bus ngay sau khi đọc xong, không giữ lâu */
-
-        if (e1 == MLX90614_OK && e2 == MLX90614_OK) {
+        if (r == SENSOR_OK) {
             /* esp_timer_get_time() tính bằng micro giây kể từ khi khởi động */
             app_state_push_sample(t_obj, t_amb, esp_timer_get_time() / 1000);
-            ESP_LOGD(TAG, "T_obj = %6.2f C   T_amb = %6.2f C", t_obj, t_amb);
-        } else {
+        } else if (r == SENSOR_ERROR) {
             /* Chỉ cần MỘT trong hai giá trị lỗi là bỏ cả mẫu, để t_obj và t_amb luôn
              * đi cùng một thời điểm (không ghép giá trị mới với giá trị cũ). */
             app_state_report_error();
-            ESP_LOGE(TAG, "Doc loi: obj=%s amb=%s -> bo mau", mlx90614_err_str(e1), mlx90614_err_str(e2));
         }
 
         /* In log mỗi 2 giây thay vì mỗi 250 ms để Serial Monitor không bị trôi quá nhanh */
-        static int log_div = 0;
         if (++log_div >= 2000 / SENSOR_PERIOD_MS) {
             log_div = 0;
-            if (e1 == MLX90614_OK && e2 == MLX90614_OK) {
+            if (r == SENSOR_OK) {
                 ESP_LOGI(TAG, "T_obj = %6.2f C   T_amb = %6.2f C", t_obj, t_amb);
             }
         }
@@ -171,7 +222,13 @@ static void draw_measure_page(const app_snapshot_t *st)
     } else {
         snprintf(buf, sizeof(buf), "Loi cam bien");
     }
-    ssd1306_draw_text(0, 48, buf, false);
+    int xa = ssd1306_draw_text(0, 48, buf, false);
+#ifdef SIMULATE_SENSOR
+    /* Nhãn SIM đảo màu: nhìn màn hình là biết số liệu đang là GIẢ LẬP */
+    ssd1306_draw_text(xa + 8, 48, "SIM", true);
+#else
+    (void)xa;
+#endif
 }
 
 /* Trang 2: Min/Max nhiệt độ vật kể từ lần reset gần nhất */
@@ -214,8 +271,19 @@ static void oled_task(void *arg)
             }
             retry = 2000 / OLED_PERIOD_MS;
             xSemaphoreTake(s_i2c_mutex, portMAX_DELAY);
-            oled_ok = (ssd1306_init(s_i2c_bus, SSD1306_I2C_ADDR, I2C_FREQ_HZ) == ESP_OK);
+            /* Dò địa chỉ trước (probe không in lỗi): chưa cắm OLED thì chỉ báo MỘT lần,
+             * không để driver in lỗi NACK mỗi 2 s - hữu ích khi chạy giả lập không có mạch. */
+            bool present = (i2c_master_probe(s_i2c_bus, SSD1306_I2C_ADDR, 50) == ESP_OK);
+            if (present) {
+                oled_ok = (ssd1306_init(s_i2c_bus, SSD1306_I2C_ADDR, I2C_FREQ_HZ) == ESP_OK);
+            }
             xSemaphoreGive(s_i2c_mutex);
+            static bool warned = false;
+            if (!present && !warned) {
+                ESP_LOGW(TAG, "Khong thay OLED tai 0x%02X, se thu lai moi 2 s (khong bao nua)",
+                         SSD1306_I2C_ADDR);
+                warned = true;
+            }
             if (!oled_ok) {
                 continue;
             }
