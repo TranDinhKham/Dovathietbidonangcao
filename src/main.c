@@ -4,19 +4,24 @@
  * Nhiệm vụ: khởi tạo bus I2C dùng chung, tạo mutex và các task.
  */
 #include <stdbool.h>
+#include <stdio.h>
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "freertos/semphr.h"
 #include "driver/gpio.h"
 #include "driver/i2c_master.h"
 #include "esp_log.h"
+#include "esp_timer.h"
 
 #include "pins.h"
 #include "mlx90614.h"
+#include "ssd1306.h"
+#include "app_state.h"
 
 static const char *TAG = "main";
 
 #define SENSOR_PERIOD_MS    250
+#define OLED_PERIOD_MS      250
 
 /* Bus I2C dùng chung. Cả MLX90614 và SSD1306 đều gắn vào bus này. */
 static i2c_master_bus_handle_t s_i2c_bus;
@@ -82,9 +87,100 @@ static void sensor_task(void *arg)
         gpio_set_level(PIN_LED_BOARD, led);
 
         if (e1 == MLX90614_OK && e2 == MLX90614_OK) {
-            ESP_LOGI(TAG, "T_obj = %6.2f C   T_amb = %6.2f C", t_obj, t_amb);
+            /* esp_timer_get_time() tính bằng micro giây kể từ khi khởi động */
+            app_state_push_sample(t_obj, t_amb, esp_timer_get_time() / 1000);
+            ESP_LOGD(TAG, "T_obj = %6.2f C   T_amb = %6.2f C", t_obj, t_amb);
         } else {
+            /* Chỉ cần MỘT trong hai giá trị lỗi là bỏ cả mẫu, để t_obj và t_amb luôn
+             * đi cùng một thời điểm (không ghép giá trị mới với giá trị cũ). */
+            app_state_report_error();
             ESP_LOGE(TAG, "Doc loi: obj=%s amb=%s -> bo mau", mlx90614_err_str(e1), mlx90614_err_str(e2));
+        }
+
+        /* In log mỗi 2 giây thay vì mỗi 250 ms để Serial Monitor không bị trôi quá nhanh */
+        static int log_div = 0;
+        if (++log_div >= 2000 / SENSOR_PERIOD_MS) {
+            log_div = 0;
+            if (e1 == MLX90614_OK && e2 == MLX90614_OK) {
+                ESP_LOGI(TAG, "T_obj = %6.2f C   T_amb = %6.2f C", t_obj, t_amb);
+            }
+        }
+    }
+}
+
+/* ---------------------------------------------------------------------------
+ * Vẽ màn hình đo (trang 1). Bố cục 128x64:
+ *   y = 0..15  : dòng trạng thái (WiFi / IP)
+ *   y = 16..47 : nhiệt độ vật, số to 16x32, 1 chữ số thập phân + "°C"
+ *   y = 48..63 : nhiệt độ môi trường, chữ nhỏ
+ * Chỉ hiện 1 chữ số thập phân vì sai số MLX90614 cỡ ±0.5 °C: chữ số thứ hai
+ * chỉ là nhiễu, nhảy liên tục làm khó đọc. (Web vẫn hiển thị 2 số lẻ.)
+ * ------------------------------------------------------------------------- */
+static void draw_measure_page(const app_snapshot_t *st)
+{
+    char buf[24];
+
+    ssd1306_draw_text(0, 0, "WiFi: --", false);
+
+    if (st->valid) {
+        snprintf(buf, sizeof(buf), "%.1f", st->t_obj);
+    } else {
+        snprintf(buf, sizeof(buf), "--.-");
+    }
+    int x = ssd1306_draw_big(0, 16, buf);
+    /* "°C" chữ nhỏ, đặt ngang đầu chữ số to (giống cách viết nhiệt độ thông thường).
+     * Nét chữ số to bắt đầu ở y = 16 + 6; font nhỏ có 2 hàng trống phía trên -> y = 20. */
+    ssd1306_draw_text(x, 20, SSD1306_DEG "C", false);
+
+    if (st->valid) {
+        snprintf(buf, sizeof(buf), "Amb %.1f" SSD1306_DEG "C", st->t_amb);
+    } else {
+        snprintf(buf, sizeof(buf), "Loi cam bien");
+    }
+    ssd1306_draw_text(0, 48, buf, false);
+}
+
+/*
+ * Task cập nhật OLED. Vẽ vào framebuffer KHÔNG cần mutex bus (chỉ là RAM riêng
+ * của task này); chỉ lúc ssd1306_update() gửi qua I2C mới cầm mutex.
+ */
+static void oled_task(void *arg)
+{
+    bool oled_ok = false;
+    TickType_t last_wake = xTaskGetTickCount();
+
+    /* SSD1306 cần ~100 ms sau khi cấp nguồn mới nhận lệnh ổn định */
+    vTaskDelay(pdMS_TO_TICKS(100));
+
+    while (1) {
+        xTaskDelayUntil(&last_wake, pdMS_TO_TICKS(OLED_PERIOD_MS));
+
+        if (!oled_ok) {
+            static int retry = 0;
+            if (retry-- > 0) {
+                continue;
+            }
+            retry = 2000 / OLED_PERIOD_MS;
+            xSemaphoreTake(s_i2c_mutex, portMAX_DELAY);
+            oled_ok = (ssd1306_init(s_i2c_bus, SSD1306_I2C_ADDR, I2C_FREQ_HZ) == ESP_OK);
+            xSemaphoreGive(s_i2c_mutex);
+            if (!oled_ok) {
+                continue;
+            }
+        }
+
+        app_snapshot_t st;
+        app_state_get(&st);
+
+        ssd1306_clear();
+        draw_measure_page(&st);
+
+        xSemaphoreTake(s_i2c_mutex, portMAX_DELAY);
+        esp_err_t err = ssd1306_update();
+        xSemaphoreGive(s_i2c_mutex);
+        if (err != ESP_OK) {
+            ESP_LOGE(TAG, "Gui khung hinh OLED loi: %s -> khoi tao lai", esp_err_to_name(err));
+            oled_ok = false;
         }
     }
 }
@@ -96,8 +192,12 @@ void app_main(void)
     gpio_reset_pin(PIN_LED_BOARD);
     gpio_set_direction(PIN_LED_BOARD, GPIO_MODE_OUTPUT);
 
+    app_state_init();
     i2c_bus_init();
 
-    /* Stack 4 KB đủ cho ESP_LOGI có định dạng số thực (printf %f tốn stack). */
+    /* Stack 4 KB đủ cho ESP_LOGI/snprintf có định dạng số thực (%f tốn stack).
+     * Ưu tiên: cảm biến (5) cao hơn OLED (4) vì lấy mẫu đúng nhịp quan trọng hơn
+     * việc màn hình cập nhật trễ vài chục ms. */
     xTaskCreate(sensor_task, "sensor", 4096, NULL, 5, NULL);
+    xTaskCreate(oled_task, "oled", 4096, NULL, 4, NULL);
 }
