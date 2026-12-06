@@ -16,7 +16,7 @@
 | Nút HOLD | **GPIO6** | nút nối xuống GND, dùng pull-up nội |
 | Nút MODE | **GPIO7** | nút nối xuống GND, dùng pull-up nội |
 | LED WiFi | **GPIO10** | LED + điện trở xuống GND (mức 1 = sáng) |
-| USB D- / D+ | GPIO18 / GPIO19 | cổng USB-C: nạp code + xem log |
+| USB D- / D+ | GPIO18 / GPIO19 | cổng Micro-USB (J1): nạp code + xem log |
 | UART0 RX / TX | GPIO20 / GPIO21 | dự phòng, không dùng việc khác |
 
 Toàn bộ chân được khai báo trong [src/pins.h](src/pins.h).
@@ -62,7 +62,7 @@ pio run
 ```
 
 ### Nạp lần đầu cho board ESP32-C3 tự làm
-1. Cắm cáp **USB-C** vào máy tính. Windows 10/11 nhận bộ USB Serial/JTAG của chip thành một cổng **COM** mà không cần cài driver.
+1. Cắm cáp **Micro-USB** (cổng J1 trên PCB, có dây dữ liệu, không phải cáp chỉ sạc) vào máy tính. Windows 10/11 nhận bộ USB Serial/JTAG của chip thành một cổng **COM** mà không cần cài driver.
 2. **Nếu máy không nhận cổng COM**, ví dụ chip đang chạy một firmware làm treo USB hoặc đã dùng nhầm GPIO18/19:
    giữ nút **BOOT**, nhấn rồi nhả **RESET**, sau đó nhả **BOOT**.
    Chip sẽ vào chế độ nạp của ROM (GPIO9 = 0 lúc reset), và cổng COM xuất hiện.
