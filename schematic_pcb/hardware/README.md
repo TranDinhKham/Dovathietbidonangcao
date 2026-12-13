@@ -17,6 +17,7 @@ Mọi linh kiện được chọn để **hàn tay bằng mỏ hàn**, **ưu ti�
 | `erc.rpt` | Kết quả ERC (0 lỗi, 0 cảnh báo) |
 | `scripts/gen_sch.py` | Mô tả mạch bằng Python, chạy ra file `.kicad_sch` |
 | `scripts/sexp.py` | Đọc/ghi S-expression, lấy symbol từ thư viện chuẩn KiCad |
+| `scripts/model_3d.py`, `3d/*.wrl` | Mô hình 3D của module GY-906 và OLED cắm trên J3, J4 (xem mục "Xem 3D") |
 
 Sinh lại schematic (**đóng file trong KiCad trước**, vì script ghi đè file):
 
@@ -117,8 +118,8 @@ của KiCad. Ba nguồn khớp nhau.
 |---|---|---|---|---|
 | 1 | 3V3 | Nguồn | +3V3 | U2, C4, C5 |
 | 2 | EN | Bật chip (mức cao) | EN | R4 kéo lên, C6 xuống GND, SW1 RESET |
-| 3 | IO4 | GPIO4 | I2C_SDA | J3, J4, J5, R1 (DNP) |
-| 4 | IO5 | GPIO5 | I2C_SCL | J3, J4, J5, R2 (DNP) |
+| 3 | IO4 | GPIO4 | I2C_SDA | J3, J4, R1 (DNP) |
+| 4 | IO5 | GPIO5 | I2C_SCL | J3, J4, R2 (DNP) |
 | 5 | IO6 | GPIO6 | BTN_HOLD | SW3 xuống GND |
 | 6 | IO7 | GPIO7 | BTN_MODE | SW4 xuống GND |
 | 7 | IO8 | GPIO8, **strapping** | IO8_STRAP | R6 10k kéo lên |
@@ -233,7 +234,6 @@ GPIO bình thường.
 |---|---|---|---|---|---|
 | J3: GY-906 (MLX90614) | VIN (+3V3) | GND | SCL | SDA | C7 100 nF |
 | J4: OLED SSD1306 | GND | VCC (+3V3) | SCL | SDA | C8 100 nF |
-| J5: I2C dự phòng | +3V3 | GND | SCL | SDA | |
 
 > ⚠ Thứ tự chân GY-906 và OLED **khác nhau tuỳ lô hàng**. Module cắm thẳng vào
 > header, nên đảo VCC với GND có thể làm hỏng module. **Đối chiếu với chữ in trên
@@ -297,7 +297,7 @@ thì xung quanh anten **không được có kim loại**:
 | U1 | ESP32-C3-WROOM-02 | RF_Module:ESP32-C3-WROOM-02 | Có pad GND ở đáy |
 | U2 | LD1117V33 | TO-220-3_Vertical | Tab = OUT |
 | J1 | Micro-USB Molex 105017-0001 | USB_Micro-B_Molex-105017-0001 | Vỏ có chân xuyên lỗ |
-| J3, J4, J5 | Header cái 1x4 | PinSocket_1x04_P2.54mm_Vertical | |
+| J3, J4 | Header cái 1x4 | PinSocket_1x04_P2.54mm_Vertical | J3: GY-906, J4: OLED |
 | J6 | Header đực 1x4 | PinHeader_1x04_P2.54mm_Vertical | UART |
 | C1, C4 | 10 µF/16 V, tụ hoá | CP_Radial_D5.0mm_P2.00mm | Có cực tính |
 | C2 | 22 µF/16 V, tụ hoá | CP_Radial_D5.0mm_P2.00mm | Có cực tính |
@@ -310,6 +310,10 @@ thì xung quanh anten **không được có kim loại**:
 | D2 | LED vàng 3 mm | LED_D3.0mm | WiFi |
 | SW1–SW4 | Nút 6x6 | Button_Switch_THT:SW_PUSH_6mm | RESET, BOOT, HOLD, MODE |
 | H1–H4 | Lỗ M3 | MountingHole_3.2mm_M3 | |
+
+Phụ kiện hàn lên module (không nằm trên mạch chính):
+- **GY-906:** header đực 1x4 **cong 90°**, để module đứng thẳng, mắt cảm biến nhìn ra mép mạch.
+- **OLED:** header đực 1x4 **thẳng** (thường kèm theo khi mua), để màn hình nằm ngang.
 
 ## Bước 2: PCB một mặt (tự gia công)
 
@@ -393,26 +397,57 @@ Toạ độ tính từ góc trên-trái, đơn vị mm.
   - C5 (100 nF) và C4 (10 µF) cạnh chân 1 (3V3), ngay ngoài vùng cấm anten.
   - R5 (IO9), R6 (IO8), R4 (EN) nằm ngang, làm "cầu" cho các đường tín hiệu lọt qua.
   - C6 và nút **RESET (SW1)** sát mép phải.
-- **Nút BOOT (SW2)** ngay dưới module.
-- **Phía dưới mạch:**
-  - Nút **HOLD (SW3)**, OLED (J4), nút **MODE (SW4)** xếp quanh màn hình: cầm
-    máy thì ngón cái bấm được cả hai nút.
-  - J4 (OLED): mặt có chữ của OLED quay **lên trên**, về phía người cầm.
-  - J5 (I2C dự phòng) đứng dọc, nằm ngay trên đường SCL/SDA.
-  - R1, R2 (DNP) cạnh bus I2C.
-  - J3 (GY-906) sát **mép dưới**, đối diện anten. Mặt có chữ của GY-906 quay **ra mép dưới**.
-  - D1 + R3 (LED nguồn) ở góc dưới-trái.
+- **Cột phải, từ trên xuống:** nút **RESET (SW1)**, **MODE (SW4)**, **BOOT (SW2)**.
+  BOOT nằm ngay dưới RESET để một tay giữ BOOT, tay kia nhấn RESET khi vào chế độ nạp.
+- **OLED (J4) nằm ngang giữa nửa dưới mạch:**
+  - Module hàn header đực **thẳng** (loại kèm theo khi mua), cắm vào J4. PCB OLED song song
+    với mạch, cao khoảng 11 mm (header cái 8,5 mm + nhựa header đực 2,5 mm), màn hình hướng lên.
+  - Module phủ vùng x 17,4–44,7, y 31,8–59,6. Bên dưới **chỉ có linh kiện thấp**: R1, R2 (DNP),
+    R3, C8 (cao ≤ 5 mm). Không đặt tụ hoá, LED, nút hay header dưới màn hình.
+  - Dãy chân ở mép **dưới** (phía cảm biến). Cầm máy chĩa cảm biến vào vật cần đo thì chữ
+    trên màn hình **đúng chiều** với người cầm. Firmware không cần lật hình (`0xA1`, `0xC8`).
+  - Chân 1 (GND) phía phải, nhìn từ trên xuống: đúng thứ tự GND VCC SCL SDA của module
+    khi nhìn màn hình đúng chiều.
+  - Trên mạch có chữ "OLED NAM NGANG TREN VUNG NAY" ở mép trên vùng màn hình.
+- **Nút HOLD (SW3)** bên trái màn hình, **MODE (SW4)** bên phải: cầm máy thì hai ngón cái
+  bấm được hai nút.
+- **D1 + R3** (LED nguồn) bên trái, dưới nút HOLD.
+- **J3 (GY-906)** sát **mép dưới**, đối diện anten. Mặt có chữ của GY-906 quay **ra mép dưới**.
+  Module **đứng thẳng** nên phải hàn header đực **cong 90°**.
 
-> ⚠ Hướng cắm GY-906 và OLED được suy ra từ thứ tự chân bạn đọc. Bạn đọc từ mặt có
-> chữ, chân ở dưới, từ trái sang phải: GY-906 = VIN GND SCL SDA, OLED = GND VCC SCL SDA.
+> ⚠ Thứ tự chân giả định: GY-906 = VIN GND SCL SDA (nhìn mặt có cảm biến, chân ở dưới),
+> OLED = GND VCC SCL SDA (nhìn màn hình đúng chiều, chân ở trên). Đây là loại phổ biến.
 > **Trước khi hàn, cắm thử module thật:**
 > - Mắt cảm biến MLX90614 phải nhìn **ra ngoài mép dưới**.
-> - Màn OLED phải quay **về phía người dùng**.
+> - Chân GND của OLED phải cắm vào **chân 1 của J4** (pad vuông, phía phải).
 >
-> Nếu không đúng thì thứ tự chân trên module khác với giả định. Cần sửa schematic
-> rồi chạy lại F8 và script.
+> Nếu không đúng thì thứ tự chân trên module khác với giả định. Cần sửa `GY906_PINS` /
+> `OLED_PINS` trong `scripts/gen_sch.py` rồi chạy lại các script.
 
-### Đi dây: `scripts/route_pcb.py` (kết quả: 2 dây câu)
+### Xem 3D (có cả GY-906 và OLED)
+
+Thư viện KiCad không có mô hình 3D của module GY-906 và OLED SSD1306 0,96" loại 4 chân.
+Vì vậy `scripts/model_3d.py` tự dựng 2 mô hình (file `3d/*.wrl`) rồi gắn vào footprint J3, J4:
+
+```
+python scripts\model_3d.py
+```
+
+Mở PCB Editor → **View → 3D Viewer** (Alt+3). Script chạy lại bao nhiêu lần cũng được.
+`place_pcb.py` và `route_pcb.py` không xoá mô hình này. Chỉ cần chạy lại script khi
+footprint J3/J4 bị nạp lại từ thư viện.
+
+| Module | Kích thước (gần đúng) | Cách đặt trong mô hình |
+|---|---|---|
+| GY-906 (J3) | PCB 11,5 × 17 mm, cảm biến vỏ TO-39 Ø 9 mm | Đứng thẳng, mắt cảm biến nhìn ra mép dưới, thò ra ngoài mép mạch khoảng 5 mm |
+| OLED 0,96" (J4) | PCB 27,3 × 27,8 mm, kính 26,7 × 19,3 mm | Nằm ngang trên header thẳng, cao khoảng 11 mm, màn hình hướng lên |
+
+- Mô hình chỉ để **hình dung**. Kích thước lấy theo loại module bán phổ biến.
+- GY-906 đứng thẳng (header đực cong 90°), OLED nằm ngang (header đực thẳng).
+- Màn OLED vẽ đúng trang đo của firmware (dùng font trong `src/font.h`), đúng chiều đọc
+  khi nhìn từ phía anten (phía người cầm).
+
+### Đi dây: `scripts/route_pcb.py` (kết quả: 6 dây câu)
 
 **Thuật toán (để trả lời vấn đáp):**
 - Chia mạch thành **lưới ô vuông 0,25 mm**. Mỗi đường dây là một chuỗi ô liền nhau.
@@ -446,27 +481,41 @@ Toạ độ tính từ góc trên-trái, đơn vị mm.
 - Còn 4 cảnh báo silkscreen chạm mép, do U1 và J1 nằm sát mép như yêu cầu.
 - Còn 1 cảnh báo footprint U1 khác thư viện, do đã sửa lỗ pad đáy (cố ý).
 
-**2 dây câu (đều là GND, 4 khuy):**
+**6 dây câu (12 khuy):**
 
-| Dây | Khuy (x, y) mm | Vắt qua | Nối |
-|---|---|---|---|
-| 1 | (4; 24,25) ↔ (8; 24,25), giữa C1 và U2 | đường +5V (x = 6) | GND quanh C1/J1 với GND của J6 |
-| 2 | (17; 38,5) ↔ (21; 38,5), ngay trên nút HOLD | đường 3V3 (x ≈ 19,5) | GND bên trái (U2, D1, C7) với GND khu nút SW3 |
+Bản trước (OLED đứng) chỉ có 2 dây câu. Khi OLED nằm ngang, nút HOLD, MODE phải ra hai bên
+màn hình và BOOT xuống cột phải, nên nhiều đường phải cắt nhau hơn. Đã thử 4 cách xếp nút
+khác (OLED xoay chân lên trên; MODE, BOOT bên trái;...), cách hiện tại ít dây câu nhất.
 
-- Mỗi dây được **vẽ bằng nét trắng trên silkscreen mặt trên**, kèm số **1**, **2**.
+| Dây | Net | Khuy (x, y) mm | Dài | Vắt qua |
+|---|---|---|---|---|
+| 1 | I2C_SDA | (46,25; 18,25) ↔ (44,75; 42,5), gấp khúc qua (40,25; 21,5) và (44,75; 30,75) | ~30 mm | BTN_MODE, IO8, IO9 bên phải module |
+| 2 | GND | (4; 24,25) ↔ (8; 24,25), giữa C1 và U2 | 4 mm | +5V (x = 6) |
+| 3 | I2C_SCL | (33,25; 30,75) ↔ (31,75; 34,25), mép trên vùng OLED | 4 mm | BTN_HOLD |
+| 4 | +3V3 | (19,5; 34,5) ↔ (18,5; 40,5), cạnh C3 | 6 mm | BTN_HOLD, GND |
+| 5 | +3V3 | (25,75; 53,5) ↔ (23,25; 56), dưới màn hình | 3,5 mm | I2C_SCL |
+| 6 | GND | (37,75; 58,25) ↔ (40,25; 60,75), cạnh J4 | 3,5 mm | I2C_SDA |
+
+- Dây 1 gấp khúc: uốn sợi dây theo nét vẽ trên silkscreen, hoặc dùng dây có vỏ bọc nối thẳng
+  2 khuy (vì nằm trên mặt linh kiện, không chạm đồng).
+- Dây 3, 5, 6 nằm **dưới màn hình OLED**: hàn dây trước, cắm OLED sau. Dây nằm sát mạch nên
+  không vướng (OLED cao 11 mm).
+- Mỗi dây được **vẽ bằng nét trắng trên silkscreen mặt trên**, kèm số thứ tự.
   Nhìn thẳng lên mạch (hoặc bản `ban_do_day_cau_mat_tren.pdf`) là biết câu dây ở đâu.
 - Khuy không được nằm dưới **thân linh kiện** (courtyard), vì linh kiện cắm vào sẽ che lỗ,
   không luồn dây được. Script cấm vùng này khi chọn chỗ đặt khuy.
+- Khuy cũng không được nằm dưới **U1 và J1** (linh kiện dán ở mặt dưới): module che mất
+  chỗ hàn dây ở mặt dưới, và vành đồng của khuy có thể chạm vào module.
 - Hàn dây ở **mặt trên** (mặt linh kiện): luồn sợi dây đồng qua 2 khuy, hàn ở mặt dưới.
 - Chỉ vẽ lại nét dây câu, giữ nguyên đường đồng:
   `"D:\KiCad\bin\python.exe" scripts\route_pcb.py --silk`
 
 **Đường chạy dưới bụng module U1** (mặt dưới; module chiếm x 22–40, y 0–20):
-- 3V3 dọc x ≈ 36,75, và một nhánh 3V3 ngang y ≈ 10,75 (x 28,25 → 36,75) rồi xuống theo x = 27.
-  Nhánh này chỉ cách pad GND đáy module khoảng 0,7 mm.
-- GND từ pad đáy xuống D2, dọc x ≈ 30,75.
+- 3V3 từ chân 1 sang trái theo y = 7, chéo xuống rồi dọc x = 27,25. Một nhánh 3V3 chéo từ
+  (30; 9) tới (33,5; 12,5) rồi dọc x = 33,5. Nhánh này đi sát pad GND đáy module (vẫn đủ 0,4 mm).
+- GND từ pad đáy xuống dưới, quanh x ≈ 31.
 - IO2 dọc x = 25.
-- BTN_HOLD dọc x ≈ 38,25 (y 13,5 → 19,5), sát cột chân phải.
+- I2C_SCL dọc x = 37,25 và BTN_HOLD dọc x = 38,25 (y 12,5 → 20), sát cột chân phải.
 
 Sau khi ăn mòn, **dán Kapton hoặc quét sơn cách điện** lên vùng này trước khi hàn module,
 chừa lại các pad và lỗ hàn pad đáy.
@@ -476,8 +525,8 @@ chừa lại các pad và lỗ hàn pad đáy.
 | File | Dùng làm gì |
 |---|---|
 | `in_ui_mat_dong_B.Cu.pdf` | **In để ủi / phơi.** Đen trắng, tỉ lệ 1:1, có chấm tâm lỗ khoan. In **không lật** (xem dưới). |
-| `ban_do_day_cau_mat_tren.pdf` | Bản đồ mặt trên: silkscreen + 2 dây câu (F.Cu). Để cắm linh kiện và câu dây. |
-| `do_nhiet.drl`, `do_nhiet-drl_map.pdf` | File khoan và sơ đồ lỗ: 84 lỗ, mũi 0,6 / 0,8 / 0,85 / 0,9 / 1,0 / 1,1 / 1,2 / 3,2 mm. |
+| `ban_do_day_cau_mat_tren.pdf` | Bản đồ mặt trên: silkscreen + 6 dây câu (F.Cu). Để cắm linh kiện và câu dây. |
+| `do_nhiet.drl`, `do_nhiet-drl_map.pdf` | File khoan và sơ đồ lỗ: 88 lỗ, mũi 0,6 / 0,8 / 0,85 / 0,9 / 1,0 / 1,1 / 1,2 / 3,2 mm. |
 | `*-B_Cu.gbl`, `*-F_Cu.gtl`, mask, silk, `*-Edge_Cuts.gm1`, `do_nhiet-job.gbrjob` | Gerber chuẩn, nếu sau này đặt xưởng làm (`.gbrjob` là file mô tả bộ Gerber cho xưởng). **F.Cu chỉ là bản đồ dây câu**: nếu đặt xưởng làm mạch 2 lớp thì dây câu thành đường đồng thật. |
 
 > ⚠ **2 chân vỏ của J1 là lỗ oval 0,6 × 1,3 mm**, khoan tay không ra oval được.
@@ -497,6 +546,7 @@ Xuất lại sau khi sửa mạch:
 "D:\KiCad\bin\kicad-cli.exe" pcb export gerbers -l B.Cu,F.Cu,B.Mask,F.Mask,B.Silkscreen,F.Silkscreen,Edge.Cuts -o gerber\ do_nhiet.kicad_pcb
 "D:\KiCad\bin\kicad-cli.exe" pcb export drill --generate-map --map-format pdf -o gerber\ do_nhiet.kicad_pcb
 "D:\KiCad\bin\kicad-cli.exe" pcb export pdf -l B.Cu,Edge.Cuts --black-and-white --exclude-refdes --exclude-value --drill-shape-opt 1 -o gerber\in_ui_mat_dong_B.Cu.pdf do_nhiet.kicad_pcb
+"D:\KiCad\bin\kicad-cli.exe" pcb export pdf -l F.Cu,F.Silkscreen,Edge.Cuts --drill-shape-opt 1 -o gerber\ban_do_day_cau_mat_tren.pdf do_nhiet.kicad_pcb
 ```
 rồi nén thư mục `gerber\` thành `gerber.zip`.
 

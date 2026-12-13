@@ -6915,231 +6915,6 @@
 		)
 	)
 	(symbol
-		(lib_id "Connector_Generic:Conn_01x04")
-		(at 205.74 190.5 0)
-		(unit 1)
-		(exclude_from_sim no)
-		(in_bom yes)
-		(on_board yes)
-		(dnp no)
-		(uuid "d3237399-1740-5c29-8734-4d2a7e55c106")
-		(property "Reference" "J5"
-			(at 205.74 185.42 0)
-			(effects
-				(font
-					(size 1.27 1.27)
-				)
-			)
-		)
-		(property "Value" "I2C_EXT (3V3 GND SCL SDA)"
-			(at 205.74 198.12 0)
-			(effects
-				(font
-					(size 1.27 1.27)
-				)
-			)
-		)
-		(property "Footprint" "Connector_PinSocket_2.54mm:PinSocket_1x04_P2.54mm_Vertical"
-			(at 205.74 190.5 0)
-			(effects
-				(font
-					(size 1.27 1.27)
-				)
-				(hide yes)
-			)
-		)
-		(property "Datasheet" "~"
-			(at 205.74 190.5 0)
-			(effects
-				(font
-					(size 1.27 1.27)
-				)
-				(hide yes)
-			)
-		)
-		(property "Description" "Header I2C du phong"
-			(at 205.74 190.5 0)
-			(effects
-				(font
-					(size 1.27 1.27)
-				)
-				(hide yes)
-			)
-		)
-		(pin "1"
-			(uuid "abf2611a-4f2f-5ddd-949b-847eb01a2727")
-		)
-		(pin "2"
-			(uuid "c4e9f62d-c5e9-5cf4-8955-0c444016be2f")
-		)
-		(pin "3"
-			(uuid "ef5a48d5-e0fd-518b-a348-2d33aad7625c")
-		)
-		(pin "4"
-			(uuid "c2edab62-c3f8-5711-b300-396b0668af15")
-		)
-		(instances
-			(project "do_nhiet"
-				(path "/8e8c52cb-0377-57ed-bb02-1598bcf52f45"
-					(reference "J5")
-					(unit 1)
-				)
-			)
-		)
-	)
-	(symbol
-		(lib_id "power:+3V3")
-		(at 200.66 187.96 90)
-		(unit 1)
-		(exclude_from_sim no)
-		(in_bom yes)
-		(on_board yes)
-		(dnp no)
-		(uuid "d67cd8fb-02a0-54ae-a1e9-f57a36e5a60b")
-		(property "Reference" "#PWR39"
-			(at 204.47 187.96 0)
-			(effects
-				(font
-					(size 1.27 1.27)
-				)
-				(hide yes)
-			)
-		)
-		(property "Value" "+3V3"
-			(at 195.56 187.96 90)
-			(effects
-				(font
-					(size 1.27 1.27)
-				)
-			)
-		)
-		(property "Footprint" ""
-			(at 200.66 187.96 0)
-			(effects
-				(font
-					(size 1.27 1.27)
-				)
-				(hide yes)
-			)
-		)
-		(property "Datasheet" ""
-			(at 200.66 187.96 0)
-			(effects
-				(font
-					(size 1.27 1.27)
-				)
-				(hide yes)
-			)
-		)
-		(property "Description" "Power symbol creates a global label with name \"+3V3\""
-			(at 200.66 187.96 0)
-			(effects
-				(font
-					(size 1.27 1.27)
-				)
-				(hide yes)
-			)
-		)
-		(pin "1"
-			(uuid "b4d93aee-7bc8-5714-bf1d-f7eb462e3f22")
-		)
-		(instances
-			(project "do_nhiet"
-				(path "/8e8c52cb-0377-57ed-bb02-1598bcf52f45"
-					(reference "#PWR39")
-					(unit 1)
-				)
-			)
-		)
-	)
-	(symbol
-		(lib_id "power:GND")
-		(at 200.66 190.5 270)
-		(unit 1)
-		(exclude_from_sim no)
-		(in_bom yes)
-		(on_board yes)
-		(dnp no)
-		(uuid "285cc73f-d378-5dc3-9168-6a91d478aa2b")
-		(property "Reference" "#PWR40"
-			(at 194.31 190.5 0)
-			(effects
-				(font
-					(size 1.27 1.27)
-				)
-				(hide yes)
-			)
-		)
-		(property "Value" "GND"
-			(at 196.01 190.5 90)
-			(effects
-				(font
-					(size 1.27 1.27)
-				)
-			)
-		)
-		(property "Footprint" ""
-			(at 200.66 190.5 0)
-			(effects
-				(font
-					(size 1.27 1.27)
-				)
-				(hide yes)
-			)
-		)
-		(property "Datasheet" ""
-			(at 200.66 190.5 0)
-			(effects
-				(font
-					(size 1.27 1.27)
-				)
-				(hide yes)
-			)
-		)
-		(property "Description" "Power symbol creates a global label with name \"GND\" , ground"
-			(at 200.66 190.5 0)
-			(effects
-				(font
-					(size 1.27 1.27)
-				)
-				(hide yes)
-			)
-		)
-		(pin "1"
-			(uuid "e7dc7f65-09be-5329-a1f8-e3e31dfb6c15")
-		)
-		(instances
-			(project "do_nhiet"
-				(path "/8e8c52cb-0377-57ed-bb02-1598bcf52f45"
-					(reference "#PWR40")
-					(unit 1)
-				)
-			)
-		)
-	)
-	(label "I2C_SCL"
-		(at 200.66 193.04 180)
-		(fields_autoplaced yes)
-		(effects
-			(font
-				(size 1.27 1.27)
-			)
-			(justify right bottom)
-		)
-		(uuid "76752c8a-c5f2-5142-942c-cf7fdc52fee0")
-	)
-	(label "I2C_SDA"
-		(at 200.66 195.58 180)
-		(fields_autoplaced yes)
-		(effects
-			(font
-				(size 1.27 1.27)
-			)
-			(justify right bottom)
-		)
-		(uuid "613ecb2b-141d-54ba-9faa-14b1606b54fe")
-	)
-	(symbol
 		(lib_id "Switch:SW_Push")
 		(at 254 190.5 0)
 		(unit 1)
@@ -7226,8 +7001,8 @@
 		(in_bom yes)
 		(on_board yes)
 		(dnp no)
-		(uuid "b8b23c7e-e4af-5fed-889f-344d092b4d74")
-		(property "Reference" "#PWR41"
+		(uuid "d67cd8fb-02a0-54ae-a1e9-f57a36e5a60b")
+		(property "Reference" "#PWR39"
 			(at 265.43 190.5 0)
 			(effects
 				(font
@@ -7272,12 +7047,12 @@
 			)
 		)
 		(pin "1"
-			(uuid "bfc41451-0fa9-5ee6-9e3f-7defddb137fa")
+			(uuid "b4d93aee-7bc8-5714-bf1d-f7eb462e3f22")
 		)
 		(instances
 			(project "do_nhiet"
 				(path "/8e8c52cb-0377-57ed-bb02-1598bcf52f45"
-					(reference "#PWR41")
+					(reference "#PWR39")
 					(unit 1)
 				)
 			)
@@ -7370,8 +7145,8 @@
 		(in_bom yes)
 		(on_board yes)
 		(dnp no)
-		(uuid "b3b5abfe-07bf-5d0d-82c9-ee2d0c641c26")
-		(property "Reference" "#PWR42"
+		(uuid "285cc73f-d378-5dc3-9168-6a91d478aa2b")
+		(property "Reference" "#PWR40"
 			(at 265.43 205.74 0)
 			(effects
 				(font
@@ -7416,12 +7191,12 @@
 			)
 		)
 		(pin "1"
-			(uuid "8e43af1b-17c0-5ad3-931d-928941390a7d")
+			(uuid "e7dc7f65-09be-5329-a1f8-e3e31dfb6c15")
 		)
 		(instances
 			(project "do_nhiet"
 				(path "/8e8c52cb-0377-57ed-bb02-1598bcf52f45"
-					(reference "#PWR42")
+					(reference "#PWR40")
 					(unit 1)
 				)
 			)
@@ -7582,8 +7357,8 @@
 		(in_bom yes)
 		(on_board yes)
 		(dnp no)
-		(uuid "a86ef8cc-eaa0-59b5-aa69-32d9ef42f72f")
-		(property "Reference" "#PWR43"
+		(uuid "b8b23c7e-e4af-5fed-889f-344d092b4d74")
+		(property "Reference" "#PWR41"
 			(at 299.72 205.74 0)
 			(effects
 				(font
@@ -7628,12 +7403,12 @@
 			)
 		)
 		(pin "1"
-			(uuid "549c7fe6-0dd8-5949-bafd-91e9c3dda0bb")
+			(uuid "bfc41451-0fa9-5ee6-9e3f-7defddb137fa")
 		)
 		(instances
 			(project "do_nhiet"
 				(path "/8e8c52cb-0377-57ed-bb02-1598bcf52f45"
-					(reference "#PWR43")
+					(reference "#PWR41")
 					(unit 1)
 				)
 			)

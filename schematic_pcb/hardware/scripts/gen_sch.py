@@ -175,8 +175,6 @@ cap("C7", "100nF", 86.36, 213.36, desc="Tu loc nguon sat J3")
 header4("J4", "OLED (GND VCC SCL SDA)", 152.4, 190.5, OLED_PINS,
         desc="Man hinh OLED SSD1306 I2C")
 cap("C8", "100nF", 139.7, 213.36, desc="Tu loc nguon sat J4")
-header4("J5", "I2C_EXT (3V3 GND SCL SDA)", 205.74, 190.5, ["+3V3", "GND", "I2C_SCL", "I2C_SDA"],
-        desc="Header I2C du phong")
 
 part("Switch:SW_Push", "SW3", "HOLD", FP_SW, 254.0, 190.5, {"1": "BTN_HOLD", "2": "GND"})
 part("Switch:SW_Push", "SW4", "MODE", FP_SW, 254.0, 205.74, {"1": "BTN_MODE", "2": "GND"})

@@ -1,0 +1,157 @@
+KẾ HOẠCH LÀM MÁY ĐO NHIỆT ĐỘ - GHI CHÚ ĐỂ NHỚ
+(cập nhật 11/12/2026)
+
+Ý tưởng chung: thử trước cho chắc rồi mới làm PCB thật.
+  - Giai đoạn 1: nạp code lên kit ESP32 NodeMCU đang có, cắm linh kiện vào kit
+                 rồi test xem chạy đúng ý chưa, để phản hồi và chỉnh sửa.
+  - Giai đoạn 2: in mạch PCB, hàn đúng ESP32 như trong thiết kế.
+
+
+======================================================================
+GIAI ĐOẠN 1: NẠP CODE LÊN KIT ESP32 NODEMCU RỒI TEST
+======================================================================
+
+Mục tiêu: cầm máy thật, xem OLED, bấm nút, mở web trên điện thoại, xem hệ thống
+vận hành thế nào. Thấy chỗ nào chưa ưng thì ghi lại để sửa.
+
+DANH SÁCH CẦN MUA CHO GIAI ĐOẠN 1
+(kit ESP32 NodeMCU đã có sẵn, không cần mua)
+
++----+---------------------------+-----+---------------------------------------------+
+| STT| Món                       | SL  | Lưu ý khi mua                               |
++----+---------------------------+-----+---------------------------------------------+
+| 1  | Cảm biến nhiệt hồng ngoại | 1   | Module GY-906 (chip MLX90614), loại 4 chân  |
+|    | GY-906 (MLX90614)         |     | VIN-GND-SCL-SDA. Hỏi shop chạy được 3,3 V.  |
++----+---------------------------+-----+---------------------------------------------+
+| 2  | Màn hình OLED 0,96"       | 1   | Chip SSD1306, 128x64, giao tiếp I2C, 4 chân.|
+|    |                           |     | KHÔNG mua loại 7 chân (SPI) và loại 1,3"    |
+|    |                           |     | (thường là chip SH1106, code không chạy).   |
++----+---------------------------+-----+---------------------------------------------+
+| 3  | Nút nhấn 6x6 mm, 4 chân   | 4-5 | Dùng 2 (HOLD, MODE), mua dư phòng hỏng.     |
+|    |                           |     | Cùng loại sẽ hàn lên PCB ở giai đoạn 2.     |
++----+---------------------------+-----+---------------------------------------------+
+| 4  | Breadboard 830 lỗ         | 1-2 | Kit ESP32 to bản, cắm lên 1 board thì chỉ   |
+|    |                           |     | còn 1 hàng lỗ mỗi bên. Mua 2 board ghép     |
+|    |                           |     | lại (kit nằm vắt giữa) cho dễ cắm dây.      |
++----+---------------------------+-----+---------------------------------------------+
+| 5  | Dây cắm breadboard        | 1   | Loại đực-đực, bó 40 sợi, dài 10-20 cm.      |
+|    | (jumper)                  | bó  | Mua thêm 1 bó đực-cái nếu không dùng        |
+|    |                           |     | breadboard cho OLED/GY-906.                 |
++----+---------------------------+-----+---------------------------------------------+
+| 6  | Cáp USB cho kit           | 1   | Chỉ mua nếu chưa có. Đúng cổng của kit      |
+|    |                           |     | (Micro-USB hoặc USB-C). Phải là cáp CÓ      |
+|    |                           |     | TRUYỀN DỮ LIỆU (cáp chỉ sạc không nạp được).|
++----+---------------------------+-----+---------------------------------------------+
+
+Không cần mua điện trở: module GY-906 và OLED có sẵn điện trở kéo lên cho I2C,
+2 nút dùng điện trở kéo lên có sẵn trong chip.
+
+Lưu ý: OLED và GY-906 thường bán kèm hàng chân header RỜI, phải tự hàn vào module
+mới cắm được breadboard. Không có mỏ hàn thì nhờ shop hàn sẵn.
+
+Tùy chọn (không bắt buộc):
+  - Nhiệt kế điện tử / nhiệt kế hồng ngoại có sẵn: để so kết quả đo.
+  - Cục sạc dự phòng: cấp điện cho kit, cầm máy đi đo không cần dây nối máy tính.
+
+
+Bước 0. Chuẩn bị code cho kit (LÀM TRƯỚC KHI NẠP)
+   - Code hiện tại viết cho chip ESP32-C3 (chip trên PCB). Kit NodeMCU thường là
+     ESP32 ĐỜI ĐẦU (module ghi ESP32-WROOM-32). Hai chip khác nhau nên chưa nạp
+     thẳng được:
+       + Code đang chặn biên dịch cho chip khác C3.
+       + Nút HOLD/MODE đang ở GPIO6/7. Trên ESP32 đời đầu 2 chân này nối vào flash
+         -> dùng là treo máy.
+   - Việc cần làm:
+       1. Xem chữ in trên miếng kim loại của module trên kit.
+          Ghi ESP32-C3 thì bỏ qua bước 0, nạp luôn.
+       2. Nếu là ESP32-WROOM-32: nhờ Claude thêm cấu hình riêng cho kit NodeMCU
+          (thêm 1 môi trường build mới, KHÔNG đụng cấu hình C3 của PCB).
+          Chân dự kiến trên kit (chốt lại khi làm):
+            SDA = GPIO21, SCL = GPIO22  (OLED + GY-906 chung bus I2C)
+            HOLD = GPIO32, MODE = GPIO33 (nút nối xuống GND)
+            LED WiFi = GPIO2 (LED có sẵn trên kit)
+
+Bước 1. Cắm linh kiện vào kit (dùng breadboard + dây cắm)
+   - OLED 0.96" I2C, GY-906, 2 nút nhấn (HOLD, MODE).
+   - Cấp nguồn cho OLED và GY-906 bằng chân 3V3 của kit.
+   - Chưa có GY-906 thì bật giả lập cảm biến: bỏ dấu ; ở dòng
+     build_flags = -DSIMULATE_SENSOR trong platformio.ini. OLED hiện thêm chữ SIM.
+
+Bước 2. Nạp code
+   - Cắm kit vào máy tính bằng cáp USB, chạy:   pio run -t upload
+   - Kit NodeMCU có sẵn mạch tự nạp, thường không phải bấm nút.
+     Nếu nạp không được: giữ nút BOOT trên kit lúc thấy "Connecting...".
+   - Xem log:   pio device monitor
+
+Bước 3. Test
+   [ ] OLED trang 1: IP, nhiệt độ vật (số to), nhiệt độ môi trường.
+   [ ] Nút HOLD: số đứng yên, hiện nhãn HOLD. Bấm lần nữa thì bỏ giữ.
+   [ ] Nút MODE bấm nhanh: chuyển sang trang Min/Max và quay lại.
+   [ ] Nút MODE giữ hơn 1 giây: Min/Max bị xóa.
+   [ ] WiFi: vào được WiFi nhà (hoặc tự phát WiFi riêng), LED báo đúng.
+   [ ] Web: gõ IP trên OLED vào trình duyệt, thấy số đo, đồ thị, Min/Max.
+   [ ] Đo thật bằng GY-906: đưa tay, ly nước nóng/lạnh, so với nhiệt kế khác.
+   [ ] Ghi lại chỗ chưa ưng ý để sửa.
+
+Lưu ý: test trên kit chỉ kiểm tra được CODE và linh kiện ngoài (OLED, GY-906, nút).
+Phần mạch riêng của PCB (nguồn LD1117, USB nối thẳng chip C3, nút RESET/BOOT,
+chân strapping) chỉ kiểm tra được ở giai đoạn 2.
+
+(Ghi thêm: chỉ muốn xem giao diện web mà không cần kit thì chạy
+ python tools/mock_server.py rồi mở http://localhost:8000. Ctrl+C để tắt.)
+
+
+======================================================================
+TRƯỚC KHI ĐẶT / IN PCB
+======================================================================
+
+[ ] Mua đúng linh kiện sẽ hàn lên mạch: GY-906, OLED 0.96" I2C, LD1117V33,
+    module ESP32-C3-WROOM-02, nút 6x6, header 2.54.
+[ ] Đối chiếu thứ tự chân OLED với footprint J4 trên PCB.
+    OLED 4 chân có 2 kiểu: GND-VCC-SCL-SDA hoặc VCC-GND-SCL-SDA. Cắm ngược là cháy.
+    Kiểm tra tương tự với chân GY-906.
+[ ] In file PCB tỉ lệ 1:1 ra giấy, đặt linh kiện thật lên xem lỗ chân có khớp không
+    (nút 6x6, LD1117, header OLED và GY-906).
+[ ] Nếu đổi chân hay đổi module -> sửa schematic và PCB trước rồi mới in.
+
+
+======================================================================
+GIAI ĐOẠN 2: LÀM PCB THẬT
+======================================================================
+
+Hàn và cấp điện TỪNG PHẦN, không hàn hết một lần (có lỗi thì biết ngay ở đâu,
+nguồn sai cũng không làm cháy module):
+
+  Bước 1. Hàn phần nguồn (LD1117 + tụ). Cấp điện, đo phải đúng 3,3 V.
+  Bước 2. Hàn module ESP32-C3 + mạch EN + nút RESET, BOOT + cổng USB.
+          Nạp code lần đầu: giữ BOOT, bấm-nhả RESET, rồi nhả BOOT.
+          Các lần sau: pio run -t upload là tự nạp, không cần bấm nút.
+  Bước 3. Hàn OLED, GY-906, nút HOLD/MODE, LED.
+
+
+======================================================================
+ĐÃ QUYẾT ĐỊNH
+======================================================================
+
+- Giai đoạn 1 nạp code lên kit ESP32 NodeMCU đang có rồi test (không mua kit mới).
+
+- Giữ cả 2 nút RESET và BOOT trên PCB.
+  Lý do: lúc đo thì không cần, nhưng khi nạp code lỗi làm mất cổng USB, hoặc khi
+  nạp qua header UART J6, thì phải dùng BOOT + RESET mới cứu được chip.
+
+
+======================================================================
+NHẮC NHANH: CHỨC NĂNG 4 NÚT VÀ MÀN OLED
+======================================================================
+
+Nút:
+  SW1 RESET : khởi động lại chip (giống rút điện cắm lại).
+  SW2 BOOT  : chỉ dùng khi nạp code. Lúc máy đang chạy bấm không có tác dụng.
+  SW3 HOLD  : giữ cố định số đo trên OLED, bấm lần nữa để bỏ giữ.
+  SW4 MODE  : bấm nhanh = đổi trang OLED; giữ hơn 1 giây = xóa Min/Max.
+
+OLED:
+  Trang 1 (mặc định): dòng trên là WiFi/IP, giữa là nhiệt độ vật (số to),
+                      dưới là nhiệt độ môi trường (Amb). Có nhãn HOLD khi đang giữ.
+  Trang 2: Min / Max nhiệt độ vật.
+  Trên web gõ địa chỉ IP hiện ở dòng trên cùng của OLED.

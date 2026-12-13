@@ -139,15 +139,16 @@ def draw_jumpers(b):
         return any(math.hypot(pt[0] - vx, pt[1] - vy) < 0.05 for vx, vy in vias)
 
     # gom cac doan F.Cu noi tiep nhau thanh tung day
+    # (mot doan moi co the noi 2 chuoi da co -> gop ca hai, de day gap khuc chi co 1 so)
     chains = []
     for a, c, net in segs:
-        for ch in chains:
-            if ch["net"] == net and (a in ch["pts"] or c in ch["pts"]):
-                ch["segs"].append((a, c))
-                ch["pts"] |= {a, c}
-                break
-        else:
-            chains.append(dict(net=net, segs=[(a, c)], pts={a, c}))
+        hit = [ch for ch in chains if ch["net"] == net and (a in ch["pts"] or c in ch["pts"])]
+        merged = dict(net=net, segs=[(a, c)], pts={a, c})
+        for ch in hit:
+            merged["segs"] += ch["segs"]
+            merged["pts"] |= ch["pts"]
+            chains.remove(ch)
+        chains.append(merged)
     chains.sort(key=lambda ch: (min(p[1] for p in ch["pts"]), min(p[0] for p in ch["pts"])))
 
     for k, ch in enumerate(chains, 1):
@@ -278,15 +279,17 @@ def read_pads(b):
     return pads
 
 
-def read_bodies(b):
+def read_bodies(b, bottom=False):
     """Vung than (courtyard) linh kien mat TREN: khuy va day cau khong duoc nam duoi than
-    linh kien, vi linh kien cam vao se che lo, khong luon day duoc."""
+    linh kien, vi linh kien cam vao se che lo, khong luon day duoc.
+    bottom=True: than linh kien mat DUOI (module U1, cong J1). Khuy khong duoc nam duoi
+    chung: module che mat duoi, khong han duoc day cau (va chan khuy cham vao module)."""
     rects = []
     for fp in b.GetFootprints():
-        if fp.IsFlipped():
+        if fp.IsFlipped() != bottom:
             continue
         fp.BuildCourtyardCaches()
-        bb = fp.GetCourtyard(pcbnew.F_CrtYd).BBox()
+        bb = fp.GetCourtyard(pcbnew.B_CrtYd if bottom else pcbnew.F_CrtYd).BBox()
         if bb.GetWidth() > 0:
             rects.append((ToMM(bb.GetLeft()), ToMM(bb.GetTop()), ToMM(bb.GetRight()), ToMM(bb.GetBottom())))
     return rects
@@ -294,10 +297,12 @@ def read_bodies(b):
 
 # ------------------------------------------------------------ bo dinh tuyen
 class Router:
-    def __init__(self, pads, fixed, bodies=()):
+    def __init__(self, pads, fixed, bodies=(), bodies_bot=()):
         self.pads = pads
         self.body = (np.minimum.reduce([dist_rect(*r) for r in bodies]) if bodies
                      else np.full((NY, NX), 1e9, np.float32))
+        self.body_bot = (np.minimum.reduce([dist_rect(*r) for r in bodies_bot]) if bodies_bot
+                         else np.full((NY, NX), 1e9, np.float32))
         for p in pads:
             p["d"] = pad_dist(p).astype(np.float32)
         self.edge = edge_inside()
@@ -350,6 +355,7 @@ class Router:
             bF = self.static_block(n, LAY_F, q)
             vq = VIA_D / 2
             bV = self.static_block(n, LAY_B, vq) | self.static_block(n, LAY_F, vq)
+            bV |= self.body_bot < vq + 0.05     # khong dat khuy duoi U1 / J1 (mat duoi)
             self.blk[n] = (bB, bF, bV)
         self.dil = {}
         self.tot = {(l, q): np.zeros((NY, NX), np.int16) for l in (0, 1) for q in self.Q}
@@ -694,7 +700,7 @@ def main():
     t0 = time.time()
     b = pcbnew.LoadBoard(PCB)
     pads = read_pads(b)
-    r = Router(pads, FIXED, read_bodies(b))
+    r = Router(pads, FIXED, read_bodies(b), read_bodies(b, bottom=True))
     nets = [n for n in r.nets if n not in SKIP_NETS and not n.startswith("_lo_")
             and not n.startswith("unconnected-")]
     # net nhieu chan / dai di truoc

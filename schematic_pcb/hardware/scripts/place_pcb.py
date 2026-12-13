@@ -41,6 +41,13 @@ def strip_old(path):
     """Xoa vien mach / vung / chu do script tao lan truoc (de chay lai nhieu lan).
     Chay trong TIEN TRINH RIENG: sau Remove(), wrapper SWIG cua KiCad 9 doi khi hong."""
     b = pcbnew.LoadBoard(path)
+    # Linh kien da bo khoi schematic (vd. J5) thi xoa khoi PCB (thay cho F8 trong KiCad)
+    import re
+    sch = open(os.path.join(HW, "do_nhiet.kicad_sch"), encoding="utf-8").read()
+    refs = set(re.findall(r'\(property "Reference" "([^"#]+)"', sch))
+    for fp in [f for f in b.GetFootprints() if f.GetReference() not in refs]:
+        print("Xoa footprint khong con trong schematic:", fp.GetReference())
+        b.Remove(fp)
     zones = [b.GetArea(i) for i in range(b.GetAreaCount())]
     drawings = list(b.GetDrawings())
     for z in zones:
@@ -58,7 +65,7 @@ if len(sys.argv) > 1 and sys.argv[1] == "--strip":
 
 import subprocess
 subprocess.run([sys.executable, os.path.abspath(__file__), "--strip"], check=True,
-               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+               stderr=subprocess.DEVNULL)
 board = pcbnew.LoadBoard(PCB)
 
 # ------------------------------------------------------------ vien mach bo goc
@@ -158,8 +165,6 @@ place_tht("C1", 6.0, 20.5, "W")                  # + tren duong VBUS, - (GND) ph
 place_tht("U2", 6.0, Y_TRUNK + 2.54, "N", last="3")  # GND duoi, OUT giua (= trunk), IN tren
 place_tht("C2", 12.5, Y_TRUNK, "S")              # 22 uF: + tren trunk, - xuong duoi
 place_tht("C3", 17.0, Y_TRUNK, "S")              # 100 nF: tren trunk
-place_tht("R3", 20.0, 53.0, "W")                 # LED nguon: 3V3 (x = 20) -> R3 -> D1
-place_tht("D1", 4.76, 53.0, "E")                 # K (chan 1) phia mep, A noi R3
 
 # --- Vung giua module va trunk: UART, LED WiFi, R7 (IO2 chui duoi module xuong)
 place_tht("J6", 11.7, 23.0, "E", last="4")       # GND TXD RXD 3V3 tu Tay sang Dong
@@ -175,18 +180,25 @@ place_tht("R5", 52.16, 23.0, "W")                # 3V3 (rail) -> IO9 (x = 42)
 place_tht("R6", 53.76, 26.5, "W")                # 3V3 (rail) -> IO8 (x = 43.6)
 place_tht("R4", 60.66, 30.0, "W")                # 3V3 -> EN (x = 50.5)
 place_tht("C6", 50.5, 34.5, "S")                 # EN -> GND
-place("SW1", 54.0, 34.5, TOP, 0)                 # RESET, sat mep phai
-place("SW2", 35.5, 32.5, TOP, 0)                 # BOOT, ngay duoi module
+# --- Cot phai: RESET - MODE - BOOT (giu BOOT, nhan RESET de vao che do nap: 2 nut sat nhau)
+place("SW1", 54.0, 34.5, TOP, 0)                 # RESET
+place("SW4", 53.5, 45.0, TOP, 0)                 # MODE, ben phai man hinh
+place("SW2", 53.5, 55.0, TOP, 0)                 # BOOT
 
-# --- Ngoai vi (phia duoi mach). HOLD - OLED - MODE xep doi xung quanh man hinh.
-place("SW3", 22.5, 41.0, TOP, 0)                 # HOLD, ngay ben phai duong 3V3 x = 20
-place("SW4", 37.5, 41.0, TOP, 0)                 # MODE
-# J4 OLED: chan 1 (GND) phia Dong, day chan chay sang Tay -> mat co chu huong len tren (Bac)
-place_tht("J4", 34.81, 52.5, "W", last="4")
-place_tht("C8", 38.2, 48.5, "S")
-place_tht("J5", 41.8, 51.0, "S", last="4")       # I2C du phong, nam ngay tren duong SCL/SDA
-place_tht("R1", 44.8, 49.5, "E")                 # SDA (DNP), bac qua duong SCL
-place_tht("R2", 23.8, 48.5, "S")                 # SCL (DNP)
+# --- OLED NAM NGANG, cao ~11 mm tren mat mach (header cai 8.5 mm + nhua header duc 2.5 mm).
+#     Module 27.3 x 27.8 mm phu vung x 17.35..44.65, y 31.8..59.6: ben duoi CHI dat linh kien
+#     thap (dien tro, tu gom). Day chan o mep Nam (phia cam bien): cam may chia cam bien vao vat
+#     thi chu tren man hinh dung chieu voi nguoi cam, firmware khong can lat hinh.
+#     Chan 1 (GND) phia Dong, day chan chay sang Tay (dung thu tu GND VCC SCL SDA cua module
+#     khi nhin man hinh dung chieu).
+place_tht("J4", 34.81, 58.0, "W", last="4")
+place_tht("C8", 38.0, 54.3, "E")                 # 100 nF sat chan nguon OLED (duoi man hinh)
+place_tht("R1", 41.5, 41.0, "S")                 # SDA (DNP), duoi man hinh
+place_tht("R2", 21.0, 41.0, "S")                 # SCL (DNP), duoi man hinh
+# --- Cot trai: HOLD ben trai man hinh, LED nguon ben duoi
+place("SW3", 4.0, 44.5, TOP, 0)                  # HOLD
+place_tht("D1", 4.76, 56.0, "E")                 # K (chan 1) phia mep, A noi R3
+place_tht("R3", 20.0, 56.0, "W")                 # 3V3 (x = 20) -> R3 -> D1
 # J3 GY-906: chan 1 (VIN) phia Tay, day chan chay sang Dong -> mat co chu huong ra mep duoi
 place_tht("J3", 27.19, H - 4.0, "E", last="4")
 place_tht("C7", 20.0, 61.5, "W")
@@ -205,8 +217,9 @@ for ref, fp in FP.items():
         ref_at(ref, (x1 + x2) / 2, (y1 + y2) / 2, 90 if abs(x1 - x2) < 0.1 else 0)
 ref_at("C1", 8.6, 18.0)        # tranh day cau 1 (y = 24.25) va chu UART
 ref_at("C2", 12.5, 35.8)
-ref_at("C8", 38.2, 55.6)
-ref_at("J4", 31.0, 55.6)
+ref_at("J4", 31.0, 60.9)
+for ref in ("SW1", "SW2", "SW3", "SW4"):
+    FP[ref].Reference().SetVisible(False)   # ten nut da ghi chung voi chuc nang (TEXTS)
 
 # --- Lo vit M3
 for ref, (hx, hy) in zip(("H1", "H2", "H3", "H4"), ((3.5, 3.5), (W - 3.5, 3.5), (3.5, H - 3.5), (W - 3.5, H - 3.5))):
@@ -345,19 +358,19 @@ def silk(text, x, y, size=1.0, angle=0, layer=pcbnew.F_SilkS):
 TEXTS = [
     ("ANTEN - KHONG DONG", UX, 3.0, 1.0),
     ("MAT CHU GY-906 -> MEP DUOI", 31.0, H - 1.3, 0.8),
-    ("OLED: mat chu ^", 31.0, 49.6, 0.8),
-    ("RESET", 57.25, 41.8, 0.8),
-    ("BOOT", 31.6, 34.75, 0.8),
-    ("HOLD", 18.6, 43.25, 0.8),
-    ("MODE", 47.4, 43.25, 0.8),
+    ("VUNG OLED", 31.0, 46.0, 1.0),
+    ("SW1 RESET", 57.25, 32.2, 0.8),
+    ("SW4 MODE", 56.75, 42.6, 0.8),
+    ("SW2 BOOT", 56.75, 52.6, 0.8),
+    ("SW3 HOLD", 7.25, 42.1, 0.8),
     ("USB", 3.5, 8.0, 0.8),
     ("UART:G TX RX 3V3", 15.5, 19.8, 0.8),
-    ("PWR", 6.0, 56.2, 0.8),
+    ("PWR", 6.0, 59.4, 0.8),
     ("WIFI", 31.0, 29.9, 0.8),
-    ("DO NHIET v1.0", 8.5, 47.0, 1.0),
+    ("DO NHIET v1.1", 54.5, 15.0, 1.0),
 ]
-for t, x, y, s in TEXTS:
-    silk(t, x, y, s)
+for t, x, y, s, *ang in TEXTS:
+    silk(t, x, y, s, *ang)
 
 # ------------------------------------------------------------ do dong + luu
 filler = pcbnew.ZONE_FILLER(board)
